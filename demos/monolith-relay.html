@@ -535,16 +535,21 @@
     const refLoc=loc(main,'reflectionTex'),sizeLoc=loc(main,'renderSize'),passLoc=loc(main,'reflectionPass');
     gl.uniform1i(refLoc,2);
     const glassScene=gl.createTexture();gl.uniform1i(loc(main,'glassScene'),3);
-    const post=program(`out vec2 uv; void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`,
-      `precision highp float; in vec2 uv; uniform sampler2D scene; uniform vec2 px; out vec4 pixel;
-      void main(){vec3 c=texture(scene,uv).rgb; vec3 b=vec3(0);
-      for(int x=-3;x<=3;x++)for(int y=-3;y<=3;y++){vec2 d=vec2(x,y);vec3 q=texture(scene,uv+d*px*2.).rgb;float w=exp(-dot(d,d)/6.);b+=max(q-vec3(.57),0.)*w;}
-      pixel=vec4(min(c+b*.052,vec3(1.)),1.);}`);
+    const fullscreen=`out vec2 uv; void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0.,1.);}`;
+    const blur=program(fullscreen,`precision highp float;in vec2 uv;uniform sampler2D source;uniform vec2 stepUV;uniform int firstPass;out vec4 pixel;
+      void main(){vec3 b=vec3(0);for(int i=-3;i<=3;i++){vec3 q=texture(source,uv+float(i)*stepUV).rgb;float w=exp(-float(i*i)/6.);b+=(firstPass==1?max(q-vec3(.57),0.):q)*w;}pixel=vec4(b*(firstPass==1?.20:1.),1.);}`);
+    const post=program(fullscreen,`precision highp float;in vec2 uv;uniform sampler2D scene,bloom;out vec4 pixel;
+      void main(){vec3 c=texture(scene,uv).rgb,b=texture(bloom,uv).rgb;pixel=vec4(min(c+b*.26,vec3(1.)),1.);}`);
+    const blurStep=loc(blur,'stepUV'),blurFirst=loc(blur,'firstPass');
+    gl.useProgram(blur);gl.uniform1i(loc(blur,'source'),1);
+    gl.useProgram(post);gl.uniform1i(loc(post,'scene'),1);gl.uniform1i(loc(post,'bloom'),4);
+    const blurTargets=Array.from({length:2},()=>({fbo:gl.createFramebuffer(),tex:gl.createTexture()}));
+    let bw=0,bh=0;
     const postVao=gl.createVertexArray(),target=gl.createFramebuffer(),tex=gl.createTexture(),db=gl.createRenderbuffer();
-    let tw=0,th=0;
+    let tw=0,th=0,rw=0,rh=0;
     function ensureTarget(){
       if(tw===Math.round(canvas.width*1.5)&&th===Math.round(canvas.height*1.5))return;
-      tw=Math.round(canvas.width*1.5);th=Math.round(canvas.height*1.5);
+      tw=Math.round(canvas.width*1.5);th=Math.round(canvas.height*1.5);rw=Math.max(1,Math.round(canvas.width*.70));rh=Math.max(1,Math.round(canvas.height*.70));bw=Math.max(1,Math.round(canvas.width*.5));bh=Math.max(1,Math.round(canvas.height*.5));
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,tw,th,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -555,15 +560,22 @@
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,db);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Post framebuffer');
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,reflectionTex);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,canvas.width,canvas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,rw,rh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
-      gl.bindRenderbuffer(gl.RENDERBUFFER,reflectionDepth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,canvas.width,canvas.height);
+      gl.bindRenderbuffer(gl.RENDERBUFFER,reflectionDepth);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,rw,rh);
       gl.bindFramebuffer(gl.FRAMEBUFFER,reflectionFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,reflectionTex,0);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,reflectionDepth);
       gl.drawBuffers([gl.COLOR_ATTACHMENT0]);if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Reflection framebuffer');
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,glassScene);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,tw,th,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+      gl.activeTexture(gl.TEXTURE4);
+      for(const b of blurTargets){
+        gl.bindTexture(gl.TEXTURE_2D,b.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,bw,bh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,b.fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,b.tex,0);
+        if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Bloom framebuffer');
+      }
       gl.activeTexture(gl.TEXTURE0);
     }
     function draw(mesh,m,location) {
@@ -584,10 +596,10 @@
       machine.forEach((mesh,i)=>draw(mesh,matrices[i],lightModel));
 
       // Reflection pass: same actual moving meshes, projected across the floor plane.
-      gl.bindFramebuffer(gl.FRAMEBUFFER,reflectionFbo);gl.viewport(0,0,canvas.width,canvas.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,reflectionFbo);gl.viewport(0,0,rw,rh);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(main);
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,tex);gl.activeTexture(gl.TEXTURE0);
-      gl.uniform1f(passLoc,1);gl.uniform2f(sizeLoc,canvas.width,canvas.height);
+      gl.uniform1f(passLoc,1);gl.uniform2f(sizeLoc,rw,rh);
       gl.uniformMatrix4fv(camera,false,multiply(windowCamera(eye),mirror));
       gl.uniform3fv(eyeLoc,[eye[0],-2*H-eye[1],eye[2]]);
       machine.forEach((mesh,i)=>draw(mesh,matrices[i],model));draw(glass,spindle,model);
@@ -601,35 +613,53 @@
       gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,glassScene);
       gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,tw,th);gl.activeTexture(gl.TEXTURE0);
       draw(glass,spindle,model);
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);
-      gl.disable(gl.DEPTH_TEST);gl.useProgram(post);gl.bindVertexArray(postVao);
-      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(loc(post,'scene'),1);gl.uniform2f(loc(post,'px'),1.5/tw,1.5/th);
+      gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(postVao);gl.useProgram(blur);
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,blurTargets[0].fbo);gl.viewport(0,0,bw,bh);
+      gl.uniform2f(blurStep,3./tw,0);gl.uniform1i(blurFirst,1);gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.bindTexture(gl.TEXTURE_2D,blurTargets[0].tex);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,blurTargets[1].fbo);gl.uniform2f(blurStep,0,3./th);gl.uniform1i(blurFirst,0);gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.useProgram(post);
+      gl.bindTexture(gl.TEXTURE_2D,tex);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,blurTargets[1].tex);
       gl.drawArrays(gl.TRIANGLES,0,3);gl.activeTexture(gl.TEXTURE0);
     };
   }
-  let drawFrame=initialize(), animation, heldTime=null;
-  const epoch=performance.now();
-  function paint(seconds) {
-    const w=Math.max(1,Math.round(canvas.clientWidth*Math.min(devicePixelRatio,2)));
+  let drawFrame=initialize(), animation=0, heldTime=null, visible=true, last=-Infinity, quality=1, slow=0, fast=0;
+  const epoch=performance.now(), frameBudget=1000/30;
+  function paint(seconds,exportFrame=false) {
+    const dpr=exportFrame?Math.min(devicePixelRatio,2):Math.min(devicePixelRatio,1.5);
+    const w=Math.max(1,Math.round(Math.min(canvas.clientWidth*dpr,exportFrame?2880:1440)*(exportFrame?1:quality)));
     const h=Math.max(1,Math.round(w*370/1440));
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
     drawFrame(seconds);
   }
+  function stop(){cancelAnimationFrame(animation);animation=0;}
   function advance(now) {
-    paint((now-epoch)/1000); animation=requestAnimationFrame(advance);
+    animation=0;
+    if(heldTime!==null||!visible||document.hidden||gl.isContextLost())return;
+    const elapsed=now-last;
+    if(elapsed>=frameBudget-2){
+      if(Number.isFinite(last)){
+        if(elapsed>46){slow++;fast=0;}else{slow=Math.max(0,slow-1);fast++;}
+        if(slow>=12&&quality>.70){quality=Math.max(.70,quality-.10);slow=fast=0;}
+        else if(fast>=240&&quality<1){quality=Math.min(1,quality+.05);slow=fast=0;}
+      }
+      last=now;paint((now-epoch)/1000);
+    }
+    animation=requestAnimationFrame(advance);
   }
-  // A capture request holds that exact frame, including across resizes.
+  function resume(){if(!animation&&heldTime===null&&visible&&!document.hidden&&!gl.isContextLost()){last=-Infinity;animation=requestAnimationFrame(advance);}}
   window.renderAt=seconds=>{
-    if(!Number.isFinite(seconds)) throw TypeError('renderAt expects finite seconds');
-    cancelAnimationFrame(animation); heldTime=seconds; paint(seconds);
+    if(!Number.isFinite(seconds))throw TypeError('renderAt expects finite seconds');
+    stop();heldTime=seconds;paint(seconds,true);
   };
-  new ResizeObserver(()=>{if(heldTime!==null && !gl.isContextLost()) paint(heldTime);}).observe(canvas);
-  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(animation);});
-  canvas.addEventListener('webglcontextrestored',()=>{
-    drawFrame=initialize();
-    if(heldTime===null) advance(performance.now()); else paint(heldTime);
-  });
-  advance(epoch);
+  new ResizeObserver(()=>{if(heldTime!==null&&!gl.isContextLost())paint(heldTime,true);}).observe(canvas);
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)resume();else stop();}).observe(canvas);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else resume();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();});
+  canvas.addEventListener('webglcontextrestored',()=>{drawFrame=initialize();if(heldTime!==null)paint(heldTime,true);else resume();});
+  resume();
+
 })();
 </script>
 </body>

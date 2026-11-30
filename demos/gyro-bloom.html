@@ -71,6 +71,10 @@
   const polar = (a,r,z) => [r*cos(a),r*sin(a),z];
   // Revolve a closed, bevelled cross-section. Short sectors get solid end caps.
   function collar(mesh,profile,material,m=translate(),start=0,span=TAU,steps=80) {
+    const radius=Math.max(...profile.map(p=>Math.abs(p[0])));
+    const cap=Math.max(5,Math.ceil((span/TAU)*Math.max(12,Math.min(56,20+radius*22))));
+    steps=Math.min(steps,cap);
+
     for (let j=0; j<profile.length; j++) {
       const [r,z] = profile[j], [rr,zz] = profile[(j+1)%profile.length];
       if (r === 0 && rr === 0) continue;
@@ -222,7 +226,7 @@
     for(let i=0;i<7;i++)barrel(mesh,shaft(.14+i*.045),shaft(.159+i*.045),(tier===2?.075:.146),i===5?cyan:nickel);
     if(tier!==2){
       const tangent=unit(sub(b,a)), railX=unit(cross(tangent,[0,1,0])), railY=cross(tangent,railX);
-      const spring=interval(96,.165,.495,t=>{
+      const spring=interval(64,.165,.495,t=>{
         const twist=TAU*6.5*(t-.165)/.33;
         return add(shaft(t),add(mul(railX,.148*cos(twist)),mul(railY,.148*sin(twist))));
       });
@@ -731,8 +735,9 @@
     }
     function bind(target){gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);gl.viewport(0,0,target.w,target.h);}
     function texture(unit,tex){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);}
-    function assembly(matrices,location){
+    function assembly(matrices,location,shadowOnly=false){
       models.forEach((m,i)=>{
+        if(shadowOnly&&i>=9)return;
         gl.bindVertexArray(m.vao);
         for(const matrix of matrices[i]){gl.uniformMatrix4fv(location,false,matrix);gl.drawElements(gl.TRIANGLES,m.count,m.type,0);}
       });
@@ -744,10 +749,10 @@
     return seconds=>{
       const t=((seconds%period)+period)%period*TAU/period,eye=eyeAt(t),matrices=pose(t);
       gl.activeTexture(gl.TEXTURE3);
-      resize(scene,1.25);resize(mirror,.75);resize(blurX,.25);resize(blurY,.25);
+      resize(scene,1.25);resize(mirror,.55);resize(blurX,.25);resize(blurY,.25);
       gl.enable(gl.DEPTH_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,shadowFbo);gl.viewport(0,0,1024,1024);
       gl.useProgram(depthPass);gl.clear(gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(ds.camera,false,lightSpace);
-      assembly(matrices,ds.model);
+      assembly(matrices,ds.model,true);
       gl.useProgram(main);gl.uniformMatrix4fv(u.camera,false,windowCamera(eye));
       gl.uniform3fv(u.eye,eye);gl.uniform1f(u.phase,t);gl.uniform2f(u.screen,scene.w,scene.h);
       texture(0,shadowTex);texture(1,null);gl.uniform1i(u.mirror,1);bind(mirror);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -767,29 +772,42 @@
     };
   }
 
-  let drawFrame=initialize(), animation, heldTime=null;
-  const epoch=performance.now();
-  function paint(seconds) {
-    const w=Math.max(1,Math.round(canvas.clientWidth*Math.min(devicePixelRatio,1.5)));
+  let drawFrame=initialize(), animation=0, heldTime=null, visible=true, last=-Infinity, quality=1, slow=0, fast=0;
+  const epoch=performance.now(), frameBudget=1000/30;
+  function paint(seconds,exportFrame=false) {
+    const dpr=exportFrame?Math.min(devicePixelRatio,2):Math.min(devicePixelRatio,1.5);
+    const w=Math.max(1,Math.round(Math.min(canvas.clientWidth*dpr,exportFrame?2880:1440)*(exportFrame?1:quality)));
     const h=Math.max(1,Math.round(w*370/1440));
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
     drawFrame(seconds);
   }
+  function stop(){cancelAnimationFrame(animation);animation=0;}
   function advance(now) {
-    paint((now-epoch)/1000); animation=requestAnimationFrame(advance);
+    animation=0;
+    if(heldTime!==null||!visible||document.hidden||gl.isContextLost())return;
+    const elapsed=now-last;
+    if(elapsed>=frameBudget-2){
+      if(Number.isFinite(last)){
+        if(elapsed>46){slow++;fast=0;}else{slow=Math.max(0,slow-1);fast++;}
+        if(slow>=12&&quality>.70){quality=Math.max(.70,quality-.10);slow=fast=0;}
+        else if(fast>=240&&quality<1){quality=Math.min(1,quality+.05);slow=fast=0;}
+      }
+      last=now;paint((now-epoch)/1000);
+    }
+    animation=requestAnimationFrame(advance);
   }
-  // A capture request holds that exact frame, including across resizes.
+  function resume(){if(!animation&&heldTime===null&&visible&&!document.hidden&&!gl.isContextLost()){last=-Infinity;animation=requestAnimationFrame(advance);}}
   window.renderAt=seconds=>{
-    if(!Number.isFinite(seconds)) throw TypeError('renderAt expects finite seconds');
-    cancelAnimationFrame(animation); heldTime=seconds; paint(seconds);
+    if(!Number.isFinite(seconds))throw TypeError('renderAt expects finite seconds');
+    stop();heldTime=seconds;paint(seconds,true);
   };
-  new ResizeObserver(()=>{if(heldTime!==null && !gl.isContextLost()) paint(heldTime);}).observe(canvas);
-  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(animation);});
-  canvas.addEventListener('webglcontextrestored',()=>{
-    drawFrame=initialize();
-    if(heldTime===null) advance(performance.now()); else paint(heldTime);
-  });
-  advance(epoch);
+  new ResizeObserver(()=>{if(heldTime!==null&&!gl.isContextLost())paint(heldTime,true);}).observe(canvas);
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)resume();else stop();}).observe(canvas);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else resume();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();});
+  canvas.addEventListener('webglcontextrestored',()=>{drawFrame=initialize();if(heldTime!==null)paint(heldTime,true);else resume();});
+  resume();
+
 })();
 </script>
 </body>
