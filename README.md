@@ -17,6 +17,8 @@ Use the [AI creation prompt](AI-PROMPT.md) and [technical techniques](TECHNIQUES
 > [!NOTE]
 > For potentially better results, simply give your AI the links to [Off-Axis Studio](https://github.com/mtsk-studio/off-axis-studio) and [MindDock's Off-Axis Demo](https://github.com/MindDock/off-axis-demo), ask it to analyze both, and describe what you want to create.
 
+**[View the live demo gallery](https://mtsk-studio.github.io/off-axis-studio/)** — switch between Demo 1 and Demo 2 without downloading any files.
+
 ## Demo 1 - Mechanical 3D scenes
 
 Download any HTML file and open it in a modern WebGL-capable browser. GitHub's file viewer shows source rather than executing it. Each demo runs independently. You can use these demo assets on your own websites, customize them, or build new scenes from them under the repository license.

@@ -1,0 +1,381 @@
+<!doctype html>
+<!-- Off-Axis Studio | Original procedural demo developed with OpenAI ChatGPT/Codex.
+     Design inspiration: MindDock / off-axis-demo (https://github.com/MindDock/off-axis-demo).
+     See README and LICENSE. No upstream models or textures are redistributed. -->
+
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Astra Axis · MTSK Studio</title>
+<style>
+  * { box-sizing: border-box }
+  html, body { margin: 0; background: #000 }
+  body { display: grid; min-height: 100vh; place-items: center }
+  main { width: min(100%, 1440px); aspect-ratio: 1440/370 }
+  canvas { display: block; width: 100%; height: 100% }
+  p { color: #bed4d8; font: 1rem system-ui; text-align: center }
+</style>
+</head>
+<body>
+<main>
+  <canvas width="1440" height="370" role="img" aria-label="Astra Axis by MTSK Studio. A silver and bronze gyroscope turns inside a cyan grid chamber that recedes into black."></canvas>
+</main>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.querySelector('canvas');
+  const gl = canvas.getContext('webgl2', {alpha:false, antialias:true, depth:true});
+  if (!gl) {
+    const message = document.createElement('p');
+    message.textContent = 'Astra Axis requires WebGL 2.';
+    canvas.replaceWith(message);
+    return;
+  }
+  const TAU = 2 * Math.PI, period = 16;
+  const H = 2.7, W = H * 1440/370, depth = 88;
+  const {cos,sin} = Math;
+  const sub = (a,b) => a.map((v,i) => v-b[i]);
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a,b) => a.reduce((s,x,i) => s+x*b[i],0);
+  const unit = a => a.map(x => x/Math.hypot(...a));
+  // Rigid local-to-parent transforms in column-major order.
+  const translate = (x=0,y=0,z=0) => [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1];
+  const rotX = a => [1,0,0,0, 0,cos(a),sin(a),0, 0,-sin(a),cos(a),0, 0,0,0,1];
+  const rotY = a => [cos(a),0,-sin(a),0, 0,1,0,0, sin(a),0,cos(a),0, 0,0,0,1];
+  const rotZ = a => [cos(a),sin(a),0,0, -sin(a),cos(a),0,0, 0,0,1,0, 0,0,0,1];
+  function multiply(a,b) {
+    const out = new Float32Array(16);
+    for (let col=0; col<4; col++) for (let row=0; row<4; row++) {
+      for (let k=0; k<4; k++) out[4*col+row] += a[4*k+row]*b[4*col+k];
+    }
+    return out;
+  }
+  const compose = (...m) => m.reduce(multiply);
+  const point = (m,p,w) => [0,1,2].map(i => m[i]*p[0]+m[4+i]*p[1]+m[8+i]*p[2]+w*m[12+i]);
+
+  function windowCamera(eye) {
+    // A ray from the eye through (x,y,0) must land at (x/W,y/H) in NDC.
+    // Eye distance sets the focal scale. Lateral offsets set the optical center.
+    const [x,y,d] = eye, near = 0.3, far = 125;
+    const projection = [d/W,0,0,0, 0,d/H,0,0,
+      -x/W,-y/H,-(far+near)/(far-near),-1, 0,0,-2*near*far/(far-near),0];
+    return multiply(projection,translate(-x,-y,-d));
+  }
+
+  // Each mesh is batched by moving assembly. The last scalar selects the finish.
+  const silver = [0.67,0.74,0.78,0.72], steel = [0.17,0.22,0.26,0.8];
+  const carbon = [0.045,0.061,0.071,0.46], brass = [0.84,0.46,0.17,0.8];
+  const gold = [0.92,0.68,0.34,0.76], ceramic = [0.78,0.81,0.77,0.35];
+  const lume = [0.17,0.91,0.92,2], amber = [1,0.46,0.09,2];
+  function quad(mesh,p,mat,m,ns) {
+    const n = ns || Array(4).fill(unit(cross(sub(p[1],p[0]),sub(p[2],p[0]))));
+    const vertices = p.map((v,i) => [...point(m,v,1),...point(m,n[i],0),...mat]);
+    for (const i of [0,1,2,0,2,3]) mesh.push(...vertices[i]);
+  }
+  const polar = (a,r,z) => [r*cos(a),r*sin(a),z];
+  // Revolve a closed, bevelled cross-section. Short sectors get solid end caps.
+  function collar(mesh,profile,material,m=translate(),start=0,span=TAU,steps=80) {
+    for (let j=0; j<profile.length; j++) {
+      const [r,z] = profile[j], [rr,zz] = profile[(j+1)%profile.length];
+      if (r === 0 && rr === 0) continue;
+      const [nr,nz] = unit([zz-z,r-rr]);
+      for (let i=0;i<steps;i++) {
+        const a=start+span*i/steps,b=start+span*(i+1)/steps;
+        quad(mesh,[polar(a,r,z),polar(b,r,z),polar(b,rr,zz),polar(a,rr,zz)],material,m,
+          [polar(a,nr,nz),polar(b,nr,nz),polar(b,nr,nz),polar(a,nr,nz)]);
+      }
+    }
+    if (span < TAU-0.001) for (const [angle,sign] of [[start,-1],[start+span,1]]) {
+      const mid=profile.reduce((v,p) => [v[0]+p[0]/profile.length,v[1]+p[1]/profile.length],[0,0]);
+      const center=polar(angle,...mid), n=[-sign*sin(angle),sign*cos(angle),0];
+      for(let k=0;k<profile.length;k++) quad(mesh,[center,polar(angle,...profile[k]),
+        polar(angle,...profile[(k+1)%profile.length]),center],material,m,Array(4).fill(n));
+    }
+  }
+  // Profile runs up the outer wall, across the front, then down the bore.
+  function ring(mesh,inner,outer,half,bevel,mat,m,start,span,steps) {
+    collar(mesh,[[outer-bevel,-half],[outer,-half+bevel],[outer,half-bevel],[outer-bevel,half],
+      [inner+bevel,half],[inner,half-bevel],[inner,-half+bevel],[inner+bevel,-half]],
+      mat,m,start,span,steps);
+  }
+  function disc(mesh,r,half,mat,m,n=48) {
+    collar(mesh,[[r*0.91,-half],[r,-half*0.7],[r,half*0.7],[r*0.91,half],[0,half],[0,-half]],mat,m,0,TAU,n);
+  }
+  function screw(mesh,m,r) {
+    disc(mesh,r,0.014,steel,m,10);
+    disc(mesh,r*0.48,0.006,carbon,multiply(m,translate(0,0,.015)),6);
+  }
+  function bearings(mesh,axis,radius,length) {
+    for(const sign of [-1,1]) {
+      const m=compose(rotZ(axis),rotY(sign*Math.PI/2),translate(0,0,radius));
+      disc(mesh,.155,length/2,steel,m);
+      for(const side of [-1,1]) {
+        const cap=multiply(m,translate(0,0,side*length*.5));
+        disc(mesh,.186,.035,brass,cap);
+        disc(mesh,.11,.047,silver,cap,8);
+      }
+    }
+  }
+  function makeMachine() {
+    const carrier=[], gimbal=[], rotor=[];
+    ring(carrier,2.20,2.51,.145,.047,steel);
+    for (const sign of [-1,1]) {
+      const face=translate(0,0,sign*.14);
+      ring(carrier,2.213,2.248,.018,.009,gold,face);
+      for(let i=0;i<12;i++) {
+        const a=i*TAU/12+.025;
+        ring(carrier,2.29,2.495,.038,.018,ceramic,face,a,TAU/12-.05,8);
+        const outward=sign>0?translate():rotX(Math.PI);
+        for(const offset of [.048,.425]) {
+          const p=polar(a+offset,2.4,sign*.184);
+          screw(carrier,multiply(translate(...p),outward),.034);
+        }
+      }
+    }
+    // A recessed channel, index teeth and three amber witness marks on the rim.
+    ring(carrier,2.50,2.522,.042,.009,carbon);
+    for(let i=0;i<60;i++) ring(carrier,2.513,2.535,.036,.008,
+      i%20===0?amber:silver,translate(),TAU*i/60,.026,2);
+    bearings(carrier,0,2.13,.50);
+
+    ring(gimbal,1.67,1.97,.155,.054,brass);
+    for(const sign of [-1,1]) {
+      const face=translate(0,0,sign*.15);
+      ring(gimbal,1.70,1.75,.017,.008,gold,face);
+      for(let i=0;i<8;i++) {
+        const a=i*TAU/8+.065;
+        ring(gimbal,1.815,1.946,.023,.01,steel,face,a,.655,12);
+        ring(gimbal,1.833,1.86,.028,.008,i%2===0?lume:brass,face,a+.04,.19,4);
+      }
+    }
+    bearings(gimbal,Math.PI/2,1.52,.53);
+
+    // Deep drum with armoured barrel staves. Mirrored turbine faces make both
+    // ends readable when the rotor turns through the aperture.
+    disc(rotor,1.27,.45,carbon,translate());
+    for(let i=0;i<16;i++) {
+      const a=i*TAU/16;
+      collar(rotor,[[1.19,-.60],[1.33,-.42],[1.38,-.28],[1.38,.28],[1.33,.42],
+        [1.19,.60],[1.16,.60],[1.16,-.60]],i%4===0?brass:steel,translate(),a,.354,5);
+    }
+    ring(rotor,1.372,1.395,.036,.012,brass);
+    for(const sign of [-1,1]) {
+      const m=sign===1?translate():rotY(Math.PI);
+      ring(rotor,1.055,1.25,.065,.033,silver,compose(m,translate(0,0,.564)));
+      ring(rotor,.983,1.07,.028,.014,brass,compose(m,translate(0,0,.565)));
+      for(let i=0;i<17;i++) {
+        const a=TAU*i/17;
+        // Twisted impeller vanes bridge the recessed annulus to a raised hub.
+        const leading=[], trailing=[];
+        for(let k=0;k<=5;k++) {
+          const u=k/5, radius=.52+.54*u;
+          const angle=a+.42*u*u, lift=.79-.12*u+.045*sin(Math.PI*u);
+          leading.push(polar(angle,radius,lift));
+          trailing.push(polar(angle+.23-.08*u,radius,lift-.11));
+        }
+        for(let k=0;k<5;k++) {
+          quad(rotor,[leading[k],leading[k+1],trailing[k+1],trailing[k]],i%3===0?gold:silver,m);
+          const under=k=>leading[k].map((v,i)=>i===2?v-.045:v);
+          quad(rotor,[under(k),under(k+1),leading[k+1],leading[k]],steel,m);
+        }
+      }
+      collar(rotor,[[.49,.59],[.61,.68],[.60,.76],[.49,.88],[.375,.89],[.375,.68]],brass,m);
+      ring(rotor,.302,.396,.038,.014,carbon,compose(m,translate(0,0,.881)));
+      ring(rotor,.272,.31,.02,.008,lume,compose(m,translate(0,0,.9)));
+      disc(rotor,.265,.064,steel,compose(m,translate(0,0,.907)),12);
+      disc(rotor,.145,.022,gold,compose(m,translate(0,0,.97)),6);
+    }
+    return [carrier,gimbal,rotor];
+  }
+
+  function geometry(data) {
+    const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);
+    for (const [id,size,offset] of [[0,3,0],[1,3,12],[2,4,24]]) {
+      gl.enableVertexAttribArray(id);
+      gl.vertexAttribPointer(id,size,gl.FLOAT,false,40,offset);
+    }
+    return {vao,count:data.length/10};
+  }
+  function program(vs,fs) {
+    const p=gl.createProgram();
+    for (const [type,source] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]) {
+      const s=gl.createShader(type);
+      gl.shaderSource(s,'#version 300 es\n'+source); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p,s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  const vertex = `
+    layout(location=0) in vec3 position;
+    layout(location=1) in vec3 normal;
+    layout(location=2) in vec4 finish;
+    uniform mat4 model, camera;
+    out vec3 world, norm;
+    out vec4 surface;
+    void main(){
+      vec4 p=model*vec4(position,1);
+      world=p.xyz; norm=mat3(model)*normal; surface=finish;
+      gl_Position=camera*p;
+    }`;
+  const fragment = `
+    precision highp float;
+    in vec3 world,norm;
+    in vec4 surface;
+    uniform vec3 eye, key;
+    uniform mat4 lightSpace;
+    uniform highp sampler2DShadow shadow;
+    uniform float phase;
+    out vec4 pixel;
+    float visibility(vec3 n){
+      vec3 p=(lightSpace*vec4(world,1)).xyz*.5+.5;
+      if(any(lessThan(p,vec3(0))) || any(greaterThan(p,vec3(1)))) return 1.;
+      float sum=0.;
+      float bias=.00065+.0015*(1.-max(0.,dot(n,key)));
+      for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++)
+        sum+=texture(shadow,vec3(p.xy+vec2(x,y)/1024.,p.z-bias));
+      return sum/9.;
+    }
+    // Pixel-footprint filtering keeps foreshortened lines from sparkling.
+    float line(float coordinate,float width){
+      float dx=max(fwidth(coordinate),.0001);
+      float d=abs(fract(coordinate+.5)-.5);
+      return (1.-smoothstep(0.,max(dx,width),d))*min(1.,width/dx);
+    }
+    vec3 chamber(vec3 n){
+      float d=max(-world.z,0.);
+      bool horizontal=abs(n.y)>.5;
+      float span=horizontal?world.x:world.y;
+      float u=span/(horizontal?1.05:.9);
+      float v=log(1.+.038*d)/.045;
+      float longLine=line(u,.013), crossLine=line(v,.013);
+      float grid=max(longLine,crossLine);
+      float wave=.5+.5*cos(.64*d-phase*2.);
+      float fog=exp(-d*.057)*(1.-smoothstep(44.,78.,d));
+      float shade=visibility(n);
+      vec3 c=vec3(.008,.021,.029);
+      float nearCorners=horizontal?abs(world.x)/10.508:abs(world.y)/2.7;
+      c+=vec3(.004,.035,.043)*pow(min(nearCorners,1.),7.);
+      c+=vec3(.075,.60,.65)*grid*(.54+.46*wave);
+      c+=vec3(.14,.26,.25)*longLine*crossLine;
+      if(n.y>.5){
+        vec2 q=(world.xz-vec2(0,-3.0))/vec2(2.6,3.5);
+        c+=vec3(.048,.050,.048)*exp(-dot(q,q));
+      }
+      return c*fog*mix(.42,1.,shade);
+    }
+    float strip(vec3 r,vec3 axis,float sharpness){
+      return pow(max(dot(r,normalize(axis)),0.),sharpness);
+    }
+    void main(){
+      vec3 n=normalize(norm);
+      if(surface.a<0.){pixel=vec4(chamber(n),1);return;}
+      if(surface.a>1.){pixel=vec4(surface.rgb,1);return;}
+      vec3 v=normalize(eye-world),r=reflect(-v,n);
+      float sun=visibility(n), metal=surface.a;
+      float diffuse=max(dot(n,key),0.)*sun;
+      vec3 base=pow(surface.rgb,vec3(2.2));
+      vec3 col=base*(.16+.18*(n.y*.5+.5)+1.40*diffuse);
+      vec3 cyan=vec3(.15,.63,.84);
+      vec3 rim=normalize(vec3(1.,-.26,-.72));
+      col+=base*cyan*.68*max(dot(n,rim),0.);
+      // Two reflected studio softboxes and a narrow cool rim give machined
+      // bevels highlights that travel over the surface with the viewer.
+      vec3 tint=mix(vec3(.8),surface.rgb,metal);
+      col+=tint*(1.7*strip(r,key,20.)+.34*strip(r,vec3(.32,.87,.55),8.))*sun;
+      col+=tint*cyan*2.0*strip(r,rim,13.);
+      col+=tint*.55*strip(r,vec3(-.9,.1,.35),38.);
+      col+=cyan*.15*pow(1.-clamp(dot(n,v),0.,1.),3.);
+      pixel=vec4(pow(col/(col+vec3(.81)),vec3(1./2.2)),1);
+    }`;
+  function initialize() {
+    const main=program(vertex,fragment);
+    const shadowPass=program(vertex,'precision mediump float; void main(){}');
+    const loc=(p,n)=>gl.getUniformLocation(p,n);
+    const camera=loc(main,'camera'), model=loc(main,'model'), eyeLoc=loc(main,'eye');
+    const phaseLoc=loc(main,'phase'), lightCamera=loc(shadowPass,'camera'), lightModel=loc(shadowPass,'model');
+    const machine=makeMachine().map(geometry), walls=[], wall=[0,0,0,-1];
+    for(const s of [-1,1]) {
+      const corners=[[-W,s*H,0],[W,s*H,0],[W,s*H,-depth],[-W,s*H,-depth]];
+      quad(walls,corners,wall,translate(),Array(4).fill([0,-s,0]));
+      const side=[[s*W,-H,0],[s*W,H,0],[s*W,H,-depth],[s*W,-H,-depth]];
+      quad(walls,side,wall,translate(),Array(4).fill([-s,0,0]));
+    }
+    const shell=geometry(walls);
+    const key=unit([-.47,.81,.57]), right=unit(cross([0,1,0],key)), up=cross(key,right);
+    const center=[0,0,-2.65];
+    const lightSpace=[right[0]/6,up[0]/6,-key[0]/9,0, right[1]/6,up[1]/6,-key[1]/9,0,
+      right[2]/6,up[2]/6,-key[2]/9,0, -dot(right,center)/6,-dot(up,center)/6,dot(key,center)/9,1];
+    const shadowMap=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,shadowMap);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,1024,1024);
+    for(const [param,val] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],
+      [gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]]) {
+      gl.texParameteri(gl.TEXTURE_2D,param,val);
+    }
+    const fbo=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shadowMap,0);
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Shadow framebuffer incomplete');
+    gl.enable(gl.DEPTH_TEST); gl.clearColor(0,0,0,1);
+    gl.useProgram(main); gl.uniform3fv(loc(main,'key'),key);
+    gl.uniformMatrix4fv(loc(main,'lightSpace'),false,lightSpace);
+    gl.uniform1i(loc(main,'shadow'),0);
+    const identity=translate();
+    function draw(mesh,m,location) {
+      gl.uniformMatrix4fv(location,false,m); gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    }
+    return seconds => {
+      const t=((seconds%period)+period)%period*TAU/period;
+      const eye=[4.7*sin(t-.65),.98*sin(t+.92),11.8+.8*cos(t)];
+      const outer=compose(translate(.30*sin(t+.5),.065*sin(2*t),-2.65+.07*cos(t)),
+        rotZ(.30+.22*sin(t)),rotY(.55+.72*sin(t+.2)),rotX(-.28+.21*cos(t)));
+      const inner=multiply(outer,rotX(t+.78));
+      const spindle=compose(inner,rotY(-t-.38),rotZ(t*2));
+      const matrices=[outer,inner,spindle];
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.viewport(0,0,1024,1024);
+      gl.useProgram(shadowPass); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(lightCamera,false,lightSpace);
+      machine.forEach((mesh,i)=>draw(mesh,matrices[i],lightModel));
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,canvas.width,canvas.height);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT); gl.useProgram(main);
+      gl.uniformMatrix4fv(camera,false,windowCamera(eye)); gl.uniform3fv(eyeLoc,eye);
+      gl.uniform1f(phaseLoc,t);
+      draw(shell,identity,model); machine.forEach((mesh,i)=>draw(mesh,matrices[i],model));
+    };
+  }
+  let drawFrame=initialize(), animation, heldTime=null;
+  const epoch=performance.now();
+  function paint(seconds) {
+    const w=Math.max(1,Math.round(canvas.clientWidth*Math.min(devicePixelRatio,2)));
+    const h=Math.max(1,Math.round(w*370/1440));
+    if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
+    drawFrame(seconds);
+  }
+  function advance(now) {
+    paint((now-epoch)/1000); animation=requestAnimationFrame(advance);
+  }
+  // A capture request holds that exact frame, including across resizes.
+  window.renderAt=seconds=>{
+    if(!Number.isFinite(seconds)) throw TypeError('renderAt expects finite seconds');
+    cancelAnimationFrame(animation); heldTime=seconds; paint(seconds);
+  };
+  new ResizeObserver(()=>{if(heldTime!==null && !gl.isContextLost()) paint(heldTime);}).observe(canvas);
+  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(animation);});
+  canvas.addEventListener('webglcontextrestored',()=>{
+    drawFrame=initialize();
+    if(heldTime===null) advance(performance.now()); else paint(heldTime);
+  });
+  advance(epoch);
+})();
+</script>
+</body>
+</html>
