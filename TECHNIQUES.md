@@ -1,0 +1,55 @@
+# Technical techniques
+
+This guide describes the approach used in the independent Off-Axis Studio demos, with suggestions for building and optimizing new scenes. Credit for the original virtual-window concept and off-axis camera reference goes to [MindDock / off-axis-demo](https://github.com/MindDock/off-axis-demo).
+
+## 1. Scene and projection
+
+The scenes use HTML and JavaScript to create and animate procedural 3D geometry, with GLSL shaders running through WebGL. The main advanced demos implement an asymmetric perspective matrix directly. Unlike a conventional centered camera orbit, the aperture stays fixed while the virtual eye moves.
+
+For a screen centered on the world origin at z = 0, half-width W, half-height H, eye position (ex, ey, d) with d > 0, and near plane n, the off-center frustum bounds are:
+
+- left = n * (-W - ex) / d
+- right = n * (W - ex) / d
+- bottom = n * (-H - ey) / d
+- top = n * (H - ey) / d
+
+Use these bounds with a standard asymmetric perspective matrix and a view translation of (-ex, -ey, -d). The projected screen corners remain fixed. The geometry behind the screen moves with depth-dependent parallax.
+
+See the windowCamera and eyeAt functions in [Gyro Bloom](demos/gyro-bloom.html). MindDock's original demo uses real webcam-based head tracking and Three.js camera projection; these examples use a predetermined virtual-eye path instead.
+
+## 2. Geometry and appearance
+
+Create original meshes with distinct local transforms for independently moving components. Generate vertices, normals and material parameters once, upload them to GPU buffers, and use model matrices for motion. Beveled edges, layered metal components, contrasting roughness, and controlled light sources improve perceived depth.
+
+Use a fixed chamber, floor and wall grid, and distance-dependent fading into darkness. Advanced demos use depth testing, shadow maps, procedural reflections, approximate glass refraction and post-processing. These optical effects are real-time approximations, not full ray tracing.
+
+## 3. Animation and bounds
+
+Use elapsed time rather than incrementing rotation per frame. For a loop of length T, use phase = 2 * PI * (time modulo T) / T. Periodic transforms with integer phase frequencies return to their initial pose. Most advanced demos expose window.renderAt(seconds) for deterministic exports.
+
+Compute conservative transformed bounds for every moving assembly, including articulated parts and the outermost vertex. Check top, bottom, sides and front-aperture clearance throughout the cycle. A finite frame sample helps detect clipping, but analytical bounds are preferable when possible.
+
+## 4. Website performance
+
+These experimental scenes are not fully optimized for production use. The existing pre-rendered profile cards have received separate delivery optimizations, but live WebGL scenes may still stutter, especially when several are active on a page.
+
+For new implementations:
+
+- Profile CPU and GPU frame times; target a stable frame budget for the chosen refresh rate.
+- Render only visible scenes. Pause hidden tabs and off-screen canvases using visibility and intersection observers.
+- Reuse buffers, textures, framebuffer objects and typed arrays. Avoid per-frame geometry reconstruction and synchronous GPU readback.
+- Measure costly shadow, reflection and bloom passes independently. Choose suitable render-target sizes, use batching or instancing where appropriate, and adapt internal resolution to the displayed size and device capability.
+- Preserve geometry and material detail wherever possible. Validate visual output before changing quality settings.
+- Release WebGL resources on teardown, handle context loss, and provide a static fallback for unsupported devices.
+
+These are recommended improvements for future integrations, not a claim that every existing demo already implements them.
+
+## 5. Animated portfolio cards
+
+GitHub READMEs cannot run custom WebGL scenes. Capture deterministic frames and encode them as animated images instead. Off-Axis Studio's published previews use 30 FPS, 16-second sequences, responsive AVIF sources and WebP fallback. Keep full-quality masters separately, compare encoded frames visually, and test real browser playback at desktop and mobile sizes.
+
+For ordinary websites, live WebGL is possible, but a pre-rendered image or video may be more efficient when no interaction is needed. Choose based on actual profiling and browser compatibility.
+
+## Attribution
+
+See the repository [credits and license](README.md#credits-and-attribution). Do not assume the license for these original demos also applies to upstream code or third-party assets.

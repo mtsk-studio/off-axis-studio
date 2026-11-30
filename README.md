@@ -10,9 +10,19 @@
 
 An open-source collection of self-contained WebGL studies that create the illusion of a window into three-dimensional space. Every scene is a standalone HTML file with its own geometry, lighting, shaders and automatic off-axis perspective motion. No webcam or external 3D engine is required.
 
+## Want to create it yourself?
+
+Use the [AI creation prompt](AI-PROMPT.md) and [technical techniques](TECHNIQUES.md) to build your own animated 3D scene. Copy the prompt into your preferred AI, provide the techniques and describe your idea, including the object, style, colors and animation you want. You can also attach a reference image. Ask your AI to generate the code, test it in a browser and refine the result.
+
+> [!NOTE]
+> For potentially better results, simply give your AI the links to [Off-Axis Studio](https://github.com/mtsk-studio/off-axis-studio) and [MindDock's Off-Axis Demo](https://github.com/MindDock/off-axis-demo), ask it to analyze both, and describe what you want to create.
+
 ## Demos
 
-Download any HTML file and open it in a modern WebGL-capable browser. GitHub's file viewer shows source rather than executing it. Each demo runs independently.
+Download any HTML file and open it in a modern WebGL-capable browser. GitHub's file viewer shows source rather than executing it. Each demo runs independently. You can use these demo assets on your own websites, customize them, or build new scenes from them under the repository license.
+
+> [!WARNING]
+> These live WebGL demos are experimental and are still being optimized. They are not fully optimized for production use and may cause website lag or animation stuttering, particularly on lower-powered devices or when multiple scenes run together. Test performance before integrating them.
 
 | Scene | Description |
 | --- | --- |
@@ -31,9 +41,9 @@ Download any HTML file and open it in a modern WebGL-capable browser. GitHub's f
 
 ## How it works
 
-A fixed screen aperture and asymmetric perspective frustum let a moving virtual eye change the view while the screen boundary stays stationary. Procedural meshes, depth testing, lighting, shadow maps, materials and distance-fading grids create the depth illusion. Advanced scenes implement reflections, glass-like refraction and glow. GitHub cards use pre-rendered animations because READMEs cannot execute WebGL. The profile and repository preview use responsive 30 FPS AVIF sequences, with WebP fallback for older browsers, to reduce transfer and decoding overhead.
+These are standalone JavaScript and GLSL 3D scenes rendered through WebGL in HTML pages. They use procedural geometry, materials, lighting and animation. The automated perspective effect is inspired by MindDock's original camera-tracking implementation, linked in the credits below. For the original real-time camera and head-tracking technique, see that project.
 
-Customize a demo's geometry, materials, camera path, grid or lighting to create your own card. Most advanced examples expose the window.renderAt(seconds) function for deterministic frame export. Earlier studies are retained as experiments.
+GitHub previews are pre-rendered animated images rather than live WebGL scenes. They use responsive AVIF sequences with a WebP fallback.
 
 ## Credits and attribution
 
