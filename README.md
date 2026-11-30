@@ -24,7 +24,7 @@ Use the [AI creation prompt](AI-PROMPT.md) and [technical techniques](TECHNIQUES
 Download any HTML file and open it in a modern WebGL-capable browser. GitHub's file viewer shows source rather than executing it. Each demo runs independently. You can use these demo assets on your own websites, customize them, or build new scenes from them under the repository license.
 
 > [!WARNING]
-> These live WebGL demos are experimental. Monolith Relay and Gyro Bloom have received render-target, frame-pacing and off-screen suspension optimizations, but performance still depends on the device, GPU and number of active scenes. Test before production use.
+> All ten demos now use visibility-aware playback and a bounded 30 FPS live rendering budget. The mechanical scenes adapt rendering resolution to sustained load; the illustrated banners retain their cached artwork. Performance still depends on the device, GPU and number of active scenes. Test before production use.
 
 | Scene | Description |
 | --- | --- |

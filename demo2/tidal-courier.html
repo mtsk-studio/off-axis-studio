@@ -442,15 +442,25 @@
     ink.restore();
     ink.fillStyle=grainPattern; ink.fillRect(0,0,1440,370);
   }
-  // Seeking takes ownership of the canvas, including between asynchronous captures.
-  let frame=0;
-  window.renderAt=function(seconds) {
-    if(!Number.isFinite(seconds)) throw new TypeError('renderAt expects seconds as a finite number');
-    cancelAnimationFrame(frame); paint(seconds); return card;
+  // Keep original geometry, artwork, and deterministic 1440 x 370 exports.
+  // Render only visible cards; use time-based animation at a 30 FPS budget.
+  let frame=0,held=false,visible=true,last=-Infinity;
+  const start=performance.now(),budget=1000/30;
+  function stop(){cancelAnimationFrame(frame);frame=0;}
+  function animate(now){
+    frame=0;if(held||!visible||document.hidden)return;
+    if(now-last>=budget-2){last=now;paint((now-start)/1000);}
+    frame=requestAnimationFrame(animate);
+  }
+  function resume(){if(!frame&&!held&&visible&&!document.hidden){last=-Infinity;frame=requestAnimationFrame(animate);}}
+  window.renderAt=function(seconds){
+    if(!Number.isFinite(seconds))throw new TypeError('renderAt expects seconds as a finite number');
+    held=true;stop();paint(seconds);return card;
   };
-  const start=performance.now();
-  function animate(now) { paint((now-start)/1000); frame=requestAnimationFrame(animate); }
-  paint(0); frame=requestAnimationFrame(animate);
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)resume();else stop();}).observe(card);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else resume();});
+  paint(0);resume();
+
 })();
 </script>
 </body>

@@ -342,29 +342,42 @@
       draw(shell,identity,model); machine.forEach((mesh,i)=>draw(mesh,matrices[i],model));
     };
   }
-  let drawFrame=initialize(), animation, heldTime=null;
-  const epoch=performance.now();
-  function paint(seconds) {
-    const w=Math.max(1,Math.round(canvas.clientWidth*Math.min(devicePixelRatio,2)));
+  let drawFrame=initialize(), animation=0, heldTime=null, visible=true, last=-Infinity, quality=1, slow=0, fast=0;
+  const epoch=performance.now(), frameBudget=1000/30;
+  function paint(seconds,exportFrame=false) {
+    const dpr=exportFrame?Math.min(devicePixelRatio,2):Math.min(devicePixelRatio,1.5);
+    const w=Math.max(1,Math.round(Math.min(canvas.clientWidth*dpr,exportFrame?2880:1440)*(exportFrame?1:quality)));
     const h=Math.max(1,Math.round(w*370/1440));
     if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
     drawFrame(seconds);
   }
+  function stop(){cancelAnimationFrame(animation);animation=0;}
   function advance(now) {
-    paint((now-epoch)/1000); animation=requestAnimationFrame(advance);
+    animation=0;
+    if(heldTime!==null||!visible||document.hidden||gl.isContextLost())return;
+    const elapsed=now-last;
+    if(elapsed>=frameBudget-2){
+      if(Number.isFinite(last)){
+        if(elapsed>46){slow++;fast=0;}else{slow=Math.max(0,slow-1);fast++;}
+        if(slow>=12&&quality>.70){quality=Math.max(.70,quality-.10);slow=fast=0;}
+        else if(fast>=240&&quality<1){quality=Math.min(1,quality+.05);slow=fast=0;}
+      }
+      last=now;paint((now-epoch)/1000);
+    }
+    animation=requestAnimationFrame(advance);
   }
-  // A capture request holds that exact frame, including across resizes.
+  function resume(){if(!animation&&heldTime===null&&visible&&!document.hidden&&!gl.isContextLost()){last=-Infinity;animation=requestAnimationFrame(advance);}}
   window.renderAt=seconds=>{
-    if(!Number.isFinite(seconds)) throw TypeError('renderAt expects finite seconds');
-    cancelAnimationFrame(animation); heldTime=seconds; paint(seconds);
+    if(!Number.isFinite(seconds))throw TypeError('renderAt expects finite seconds');
+    stop();heldTime=seconds;paint(seconds,true);
   };
-  new ResizeObserver(()=>{if(heldTime!==null && !gl.isContextLost()) paint(heldTime);}).observe(canvas);
-  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(animation);});
-  canvas.addEventListener('webglcontextrestored',()=>{
-    drawFrame=initialize();
-    if(heldTime===null) advance(performance.now()); else paint(heldTime);
-  });
-  advance(epoch);
+  new ResizeObserver(()=>{if(heldTime!==null&&!gl.isContextLost())paint(heldTime,true);}).observe(canvas);
+  new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)resume();else stop();}).observe(canvas);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else resume();});
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();});
+  canvas.addEventListener('webglcontextrestored',()=>{drawFrame=initialize();if(heldTime!==null)paint(heldTime,true);else resume();});
+  resume();
+
 })();
 </script>
 </body>

@@ -42,7 +42,7 @@ For new implementations:
 - Preserve geometry and material detail wherever possible. Validate visual output before changing quality settings.
 - Release WebGL resources on teardown, handle context loss, and provide a static fallback for unsupported devices.
 
-### Implemented optimizations (Monolith Relay and Gyro Bloom)
+### Implemented optimizations (all ten demos)
 
 The optimized versions of [Monolith Relay](demos/monolith-relay.html) and [Gyro Bloom](demos/gyro-bloom.html) use a 30 FPS live playback target, a bounded drawing buffer (maximum live width 1440 pixels), adaptive resolution with sustained frame-pressure detection and hysteresis, and visibility-based suspension. The deterministic renderAt(seconds) path remains available for full-quality capture. Context loss and restoration are handled.
 
@@ -50,7 +50,9 @@ Monolith Relay replaces the original 49-tap full-resolution bloom with separable
 
 In the controlled Brave high-DPI test (DPR 2, Quadro P520), estimated render-target allocations decreased from 75.1 to 20.7 MiB for Monolith Relay and from 24.0 to 11.8 MiB for Gyro Bloom. Both sustained approximately 30 FPS in the sampled test, with no sampled intervals above 50 ms. These are allocation estimates, not total GPU memory; the earlier stutter was not reproduced in this test. Real-world performance varies.
 
-Use these implementations as practical examples, not as a guarantee that every demo already applies every recommendation.
+Astra Axis, Helix Drive and Tesseract Forge now use the same bounded, visibility-aware live scheduler. Tesseract uses 1.5x supersampling during live playback and retains its original 2x supersampling for deterministic exports. The five illustrated banners retain their fixed-resolution cached artwork and geometry while pausing off-screen and targeting 30 FPS. Their deterministic artwork is unchanged.
+
+The live gallery mounts only nearby scenes and releases distant frames and their rendering contexts. All ten demos retain their original composition and 16-second loops. Test on the target hardware; adaptive live resolution may reduce pixel density on slower devices. Full-quality capture remains available.
 
 ## 5. Animated portfolio cards
 
