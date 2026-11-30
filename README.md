@@ -30,14 +30,7 @@ Download any HTML file and open it in a modern WebGL-capable browser. GitHub's f
 | [Gyro Bloom](demos/gyro-bloom.html) | Articulated metallic lotus, sapphire crystal and colored reflections. |
 | [Astra Axis](demos/astra-axis.html) | Mechanical gyroscope, original Astra axis study. |
 | [Tesseract Forge - Blue Grid](demos/tesseract-forge-blue.html) | Nested machined cube frames and a faceted core. |
-| [Tesseract Forge - White Grid](demos/tesseract-forge-white.html) | Same sculpture in a monochrome grid. |
 | [Helix Drive](demos/helix-drive.html) | Twin helical blades inside a mechanical engine. |
-| [Meridian Drift](demos/meridian-drift.html) | Earlier retrofuturist airship experiment. |
-| [Gyro Bloom - Original Astra](demos/gyro-bloom-astra-original.html) | Original implementation before later material refinements. |
-| [Portal Core](demos/portal-core.html) | Early mechanical gimbal study. |
-| [Neon Canyon](demos/neon-canyon.html) | Early twin-rotor study. |
-| [Data Cathedral](demos/data-cathedral.html) | Early geometric crystal study. |
-| [Prism Vault](demos/prism-vault.html) | Early interlocked frame study. |
 
 ## How it works
 
