@@ -38,15 +38,32 @@ Requirements:
   with a renderAt(seconds) function for reproducible frames.
 - Default to a 1440 x 370 composition for a wide portfolio card; adapt
   aspect ratio and resolution for my actual website layout.
-- Reuse buffers, avoid expensive per-frame allocations and unnecessary
-  rendering passes, and pause when the scene is hidden. Profile the
-  result on desktop and mobile; prioritize stable motion and visual quality.
+- Build and upload geometry once; reuse GPU buffers, textures, framebuffers
+  and typed arrays. Avoid high subdivisions on tiny parts and avoid
+  synchronous readback during normal playback.
+- Target stable 30 FPS (33.3 ms per frame) for animated cards; use elapsed
+  time for motion. Pause on hidden tabs and off-screen canvases with
+  visibilitychange and IntersectionObserver; resume safely on visibility.
+- Cap the live drawing buffer to the displayed size and a sensible DPR
+  and pixel budget. Use sustained frame-pressure measurements and
+  hysteresis to adjust internal resolution rather than resizing every
+  frame. Keep a separate deterministic full-quality export path.
+- Render reflections and soft bloom at appropriate lower resolutions.
+  Use separable horizontal/vertical blur instead of expensive 2D kernels;
+  avoid shadow passes for decorative emissive geometry that does not
+  materially affect shadows. Preserve glass, lighting and model detail.
+- Profile actual desktop and mobile playback, CPU/GPU frame times and
+  render-target memory. Test loop boundaries, context restoration,
+  visibility handling, and compare rendered frames against the reference.
+  Report quality/performance trade-offs and do not promise universal FPS.
 - Deliver working source files, test them in a real browser and provide
   actual rendered previews. Report limitations rather than claiming
   exact visual similarity without evidence.
 
 If this is for a GitHub README, export the animation as a compatible
-image sequence (animated AVIF or WebP), with a suitable fallback. Do not
+image sequence (responsive animated AVIF with WebP fallback). Preserve
+transparent rounded corners in every encoded frame; verify alpha, duration
+and animation in a real browser. Do not
 expect GitHub to execute custom JavaScript or WebGL in a README.
 ```
 

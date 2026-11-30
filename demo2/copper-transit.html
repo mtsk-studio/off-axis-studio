@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copper Transit — MTSK Studio</title>
+<style>
+  * { box-sizing: border-box }
+  html, body { margin: 0; min-height: 100%; background: #202324 }
+  body { min-height: 100vh; min-height: 100svh; display: grid; place-items: center }
+  main { width: min(100%, 1440px); position: relative }
+  canvas { display: block; width: 100%; height: auto; background: #f0eadb }
+  a { position: absolute; left: 2%; top: 83%; width: 20%; height: 12% }
+  a:focus-visible { outline: 2px solid #a35437; outline-offset: -2px }
+</style>
+</head>
+<body>
+<main aria-label="MTSK Studio profile card">
+  <canvas id="card" width="1440" height="370" role="img" aria-label="Copper Transit. Streamlined copper survey train traversing a canyon. MTSK Studio, aerial survey plate 07.">Copper Transit by MTSK Studio.</canvas>
+  <a href="https://github.com/mtsk-studio" aria-label="MTSK Studio on GitHub"></a>
+</main>
+<script>
+(() => {
+  'use strict';
+  const card = document.getElementById('card');
+  const ink = card.getContext('2d', {alpha:false});
+  const W = 1080, H = 346, left = 348, top = 12;
+  const tau = 2 * Math.PI, period = 16, lens = 720;
+  const sin = Math.sin, cos = Math.cos;
+  const mix = (a,b,t) => a + (b-a)*t;
+  const clamp = (x,lo,hi) => Math.max(lo, Math.min(hi,x));
+  function surface(w,h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h; return c;
+  }
+  function generator(seed) {
+    return () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296);
+  }
+  const random = generator(805);
+  function rgb(hex) {
+    const n = parseInt(hex,16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+  const shade = (c,k) => c.map(v => clamp(v*k,0,255));
+  const blend = (a,b,k) => a.map((v,i) => mix(v,b[i],k));
+  const sub = (a,b) => a.map((v,i) => v-b[i]);
+  const add = (a,b) => a.map((v,i) => v+b[i]);
+  const mul = (a,k) => a.map(v => v*k);
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = a => mul(a,1/(Math.hypot(...a)||1));
+
+  // The same world-space triangles feed the GPU and the software fallback.
+  function mesh() { return {data:[]}; }
+  function tri(m,a,b,c,color) {
+    for (const p of [a,b,c]) m.data.push(...p, ...color.map(v => v/255));
+  }
+  function quad(m,a,b,c,d,color) { tri(m,a,b,c,color); tri(m,a,c,d,color); }
+  function box(m,center,size,color) {
+    const p = Array.from({length:8},(_,i) => center.map((v,k) => v+((i>>k)&1 ? .5:-.5)*size[k]));
+    [[4,5,7,6,1],[0,2,3,1,.74],[2,6,7,3,1.16],[0,1,5,4,.61],[0,4,6,2,.85],[1,3,7,5,.77]].forEach(([a,b,c,d,k]) =>
+      quad(m,p[a],p[b],p[c],p[d],shade(color,k)));
+  }
+  function rod(m,a,b,r,color,sides=5) {
+    const axis = unit(sub(b,a));
+    const u = unit(cross(axis,Math.abs(axis[1])>.9 ? [1,0,0] : [0,1,0]));
+    const v = cross(axis,u);
+    function edge(i) { return add(mul(u,r*cos(tau*i/sides)),mul(v,r*sin(tau*i/sides))); }
+    for (let i=0;i<sides;i++) {
+      const e=edge(i), f=edge(i+1);
+      quad(m,add(a,e),add(a,f),add(b,f),add(b,e),shade(color,.88+.12*cos(tau*i/sides)));
+    }
+  }
+
+  const ship=mesh(),screw=mesh(),ranges=mesh(),tower=mesh(),details=mesh();
+  const c=rgb;
+  const dark=c('303d40'),cream=c('e8d8b5');
+  function solid(m,poly,z0,z1,color) {
+    const a=poly.map(([x,y])=>[x,y,z0]),b=poly.map(([x,y])=>[x,y,z1]);
+    for(let i=1;i<a.length-1;i++){tri(m,a[0],a[i+1],a[i],shade(color,.70));tri(m,b[0],b[i],b[i+1],shade(color,1.02))}
+    for(let i=0;i<a.length;i++){let j=(i+1)%a.length;quad(m,a[i],a[j],b[j],b[i],shade(color,.67+.30*(i%3)/2))}
+  }
+  // Revolved sectional hull with shaped cross sections and material bands.
+  function lathe(m,sections,color,n=48,fn=null){
+    const at=(s,a)=>[s[0],s[1]+s[2]*sin(a),s[3]*cos(a)];
+    for(let i=0;i<sections.length-1;i++)for(let j=0;j<n;j++){
+      const a=tau*j/n,b=tau*(j+1)/n,q=(a+b)/2,s=sections[i],t=sections[i+1];
+      const col=fn?fn(i,q,(s[0]+t[0])/2):color;
+      const light=clamp(.79+.26*sin(q)+.14*cos(q)+.035*cos(j*1.9),.42,1.23);
+      quad(m,at(s,a),at(t,a),at(t,b),at(s,b),shade(col,light));
+    }
+  }
+  function ell(m,center,r,col,n=36,k=18,fn=null){
+    const at=(a,b)=>add(center,[r[0]*cos(b)*cos(a),r[1]*sin(b),r[2]*cos(b)*sin(a)]);
+    for(let i=0;i<n;i++)for(let j=0;j<k;j++){
+      const a=tau*i/n,A=tau*(i+1)/n,b=-Math.PI/2+Math.PI*j/k,B=-Math.PI/2+Math.PI*(j+1)/k;
+      const mid=(a+A)/2,v=(b+B)/2;
+      const normal=[cos(v)*cos(mid),sin(v),cos(v)*sin(mid)];
+      let light=clamp(.74+.22*normal[1]-.18*normal[0]+.17*normal[2],.38,1.16);
+      const cc=fn?fn(mid,v,i,j):col;
+      tri(m,at(a,b),at(A,b),at(A,B),shade(cc,light));
+      tri(m,at(a,b),at(A,B),at(a,B),shade(cc,light*.992));
+    }
+  }
+  function circle(m,center,r,thick,col,axis=2,n=32){
+    const at=(a,k)=>{let v=[(r+thick*cos(k))*cos(a),(r+thick*cos(k))*sin(a),thick*sin(k)];
+      if(axis===0)v=[v[2],v[1],v[0]];if(axis===1)v=[v[0],v[2],v[1]];return add(center,v)};
+    for(let i=0;i<n;i++)for(let j=0;j<6;j++){const a=tau*i/n,b=tau*(i+1)/n,q=tau*j/6,Q=tau*(j+1)/6;
+      quad(m,at(a,q),at(b,q),at(b,Q),at(a,Q),shade(col,.72+.26*sin(a)+.13*cos(q)))}
+  }
+  function cylinder(m,a,b,r,col,n=20){
+    rod(m,a,b,r,col,n);const axis=unit(sub(b,a)),u=unit(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),v=cross(axis,u);
+    const at=(p,i)=>add(p,add(mul(u,r*cos(i*tau/n)),mul(v,r*sin(i*tau/n))));
+    for(let i=0;i<n;i++){tri(m,a,at(a,i+1),at(a,i),shade(col,.69));tri(m,b,at(b,i),at(b,i+1),shade(col,.94))}
+  }
+  function panel(m,pts,col){quad(m,...pts,col)}
+  function mark(m,word,x,y,z,size,col){
+    const glyphs={M:[[0,1],[0,0],[.5,.55],[1,0],[1,1]],S:[[1,0],[0,0],[0,.5],[1,.5],[1,1],[0,1]],'0':[[0,0],[1,0],[1,1],[0,1],[0,0]],'6':[[1,0],[0,0],[0,1],[1,1],[1,.5],[0,.5]],'7':[[0,0],[1,0],[.3,1]],'8':[[0,.5],[0,0],[1,0],[1,1],[0,1],[0,.5],[1,.5]],'9':[[1,.5],[0,.5],[0,0],[1,0],[1,1],[0,1]],'-':[[.2,.5],[.8,.5]]};
+    for(let i=0;i<word.length;i++)for(let j=1;j<glyphs[word[i]].length;j++){
+      const pt=([u,v])=>[x+i*size*.93+u*size*.69,y-v*size,z];rod(m,pt(glyphs[word[i]][j-1]),pt(glyphs[word[i]][j]),.65,col,4)
+    }
+  }
+
+  // Streamlined copper-and-cream diesel-electric survey locomotive.
+  const body=c('b95636'),trim=c('e8cc9e'),coal=c('364043'),steel=c('7c8278'),win=c('38535b');
+  const sections=[[-314,-2,0,0],[-301,4,54,49],[-274,8,75,66],[-240,8,80,70],[-145,8,80,70],[-40,8,80,70],[68,8,80,70],[170,8,78,70],[240,6,70,64],[286,0,53,47],[315,-14,24,20],[320,-18,0,0]];
+  lathe(ship,sections,body,48,(i,a)=>sin(a)>.50?trim:sin(a)<-.62?coal:sin(a)<-.30?c('9f422d'):sin(a)<-.20?trim:body);
+  solid(ship,[[-305,-55],[298,-55],[316,-73],[-305,-73]],-75,75,coal);
+  for(let side of [-1,1]){
+    const z=side*70.8;
+    // Panoramic cabin with angled glazing, cream window surrounds and ventilators.
+    for(let i=0;i<6;i++){const x=-240+i*48;
+      box(ship,[x,28,z],[37,28,3],trim);box(ship,[x,28,z+side*2],[31,22,2],win);
+      rod(ship,[x-15,38,z+side*3],[x+12,38,z+side*3],.9,c('b5c4b2'),4);
+    }
+    solid(ship,[[122,19],[172,19],[185,62],[129,62]],z,z+side*4,trim);
+    solid(ship,[[128,25],[168,25],[178,56],[135,56]],z+side*4,z+side*6,win);
+    for(let i=0;i<13;i++){let x=-246+i*23;box(ship,[x,-17,z],[3,18,2],coal);box(ship,[x,-18,z+side*1.7],[1.2,15,1.2],steel)}
+    rod(ship,[-294,-24,z],[274,-24,z],1.6,trim,5);
+    mark(ship,'MS-07',58,-3,z+side*2,12,cream);
+    for(let x of [-211,-141,-71,84,154,224]){
+      cylinder(ship,[x,-75,side*58],[x,-75,side*78],32,coal,32);
+      circle(ship,[x,-75,side*80],26,2.7,steel,2,32);
+      cylinder(ship,[x,-75,side*79],[x,-75,side*83],9,trim,16);
+      for(let j=0;j<8;j++){const a=j*tau/8;rod(ship,[x,-75,side*81],[x+23*cos(a),-75+23*sin(a),side*81],1.8,steel,4)}
+    }
+    for(let x of [-141,154]){
+      box(ship,[x,-51,side*80],[177,13,12],coal);
+      rod(ship,[x-61,-71,side*87],[x+61,-71,side*87],3,steel);
+    }
+    for(const x of [-276,248]){rod(ship,[x,-20,z],[x,22,z],1.7,trim);rod(ship,[x-15,-44,z],[x+15,-44,z],2,steel)}
+  }
+  // Sloped nose windscreen, headlamps, buffers and pilot.
+  for(const side of [-1,1]){
+    quad(ship,[233,49,side*47],[274,32,side*31],[286,6,side*35],[242,17,side*51],win);
+    ell(ship,[284,-10,side*37],[13,13,9],trim,24,10);ell(ship,[294,-10,side*38],[6,8,6],c('f7e1ad'),16,8);
+  }
+  rod(ship,[300,-52,-49],[300,-52,49],5,coal);
+  for(let z=-42;z<=42;z+=12)rod(ship,[305,-57,z],[332,-92,z],2.1,steel);
+  box(ship,[-125,91,0],[210,11,94],coal);
+  for(let j=0;j<12;j++)box(ship,[-217+j*16,98,0],[4,4,85],steel);
+  rod(ship,[146,80,0],[146,118,0],2.1,steel);rod(ship,[120,114,0],[172,114,0],2,steel);
+
+  function hash(i,j) {
+    let x=Math.imul(i,374761393)+Math.imul(j,668265263);
+    x=Math.imul(x^(x>>>13),1274126177); return ((x^(x>>>16))>>>0)/4294967296;
+  }
+  function noise(x,seed) {
+    const i=Math.floor(x), f=x-i;
+    return mix(hash(i,seed),hash(i+1,seed),f*f*(3-2*f));
+  }
+
+  // Sculpt irregular connected triangulated ridges, not repeated silhouettes.
+  function ridgeArt(z,base,amp,step,seed,colors,offset=0,snow=false){
+    const sc=(lens-z)/lens,cols=colors.map(c),rows=[[],[],[],[],[]];
+    for(let i=-34;i<=34;i++){
+      const x=i*step+(hash(i,seed)-.5)*step*.85;
+      const h=base+amp*(.67*noise(i*.27,seed)+.33*hash(i,seed+5));
+      for(let j=0;j<5;j++)rows[j].push([(x+offset+j*step*.32*sin(i*.72+j))*sc,(h-[0,13,38,74,160][j]-j*hash(i,seed+j)*6)*sc,z+(j*23+hash(i+j,seed)*17)*sc])
+    }
+    for(let j=0;j<4;j++)for(let i=0;i<68;i++){
+      const a=rows[j][i],b=rows[j][i+1],d=rows[j+1][i],e=rows[j+1][i+1];
+      const v=clamp(.46+(a[1]-b[1])/Math.max(1,b[0]-a[0])*.70+.28*(hash(i,seed+j)-.5),0,1);
+      tri(ranges,a,b,d,blend(cols[0],cols[1],v));tri(ranges,b,e,d,blend(cols[0],cols[1],clamp(v*.69+.30*hash(i+3,seed+j),0,1)));
+      if(snow&&j===0&&a[1]/sc>base+amp*.65){
+        const p=(u,v)=>add(add(a,mul(sub(b,a),u)),add(mul(sub(d,a),v),[0,.3,1]));
+        tri(ranges,p(0,0),p(.99,0),p(.25,.63),blend(cols[1],c('f0dfb9'),.65));
+      }
+    }
+  }
+  function truss(m,a,b,width,col,n=7){
+    const len=Math.hypot(...sub(b,a)),u=unit(sub(b,a)),v=unit(cross(u,[0,0,1]));
+    for(let sign of [-1,1]){
+      const at=t=>add(add(a,mul(u,len*t)),mul(v,sign*width));
+      rod(m,at(0),at(1),3,col);
+      for(let i=0;i<n;i++){let q=add(add(a,mul(u,len*(i+1)/n)),mul(v,-sign*width));rod(m,at(i/n),q,1.8,col)}
+    }
+  }
+
+  ridgeArt(-4800,-46,94,45,51,['bba19c','dfc5ab'],0,true);
+  ridgeArt(-2850,-81,124,37,37,['ad8271','deb38e']);
+  ridgeArt(-1570,-122,103,30,65,['936a58','c59872']);
+  ridgeArt(-650,-162,104,34,78,['805c4f','b28462']);
+  ridgeArt(-180,-238,85,38,21,['654d48','94705a']);
+  const iron=c('4e4944'),stone=c('b39370'),edge=c('d1b088');
+  // Bridge is a detailed riveted truss with masonry piers into the canyon.
+  for(let i=-8;i<=8;i++){
+    let x=i*148;box(tower,[x,-185,-105],[41,166,78],stone);
+    box(tower,[x,-111,-105],[52,13,92],edge);
+    for(let y=-245;y<-110;y+=20)box(tower,[x,y,-63],[39,1.4,2],shade(stone,.72));
+  }
+  for(let z of [-145,-68]){
+    rod(tower,[-1300,-111,z],[1300,-111,z],4.7,iron);
+    rod(tower,[-1300,-146,z],[1300,-146,z],4.2,iron);
+    for(let i=-13;i<13;i++){const x=i*105;rod(tower,[x,-111,z],[x+105,-146,z],2.5,iron);rod(tower,[x,-146,z],[x+105,-111,z],2.0,iron)}
+  }
+  box(tower,[0,-102,-105],[2600,10,104],c('90765c'));
+  for(let i=-25;i<25;i++)box(tower,[i*52,-94,-105],[10,5,108],c('5c4d43'));
+  for(let z of [-140,-70])box(tower,[0,-89,z],[2600,5,5],c('394345'));
+  // Foreground telegraph structure near the right edge.
+  const x=480,z=-20;rod(tower,[x,-230,z],[x,98,z],7.0,c('554841'),8);
+  for(let y of [72,95]){rod(tower,[x-41,y,z],[x+41,y,z],3.4,iron);for(let u of [-34,0,34])ell(tower,[x+u,y+7,z],[4,6,4],cream,10,6)}
+  for(let u of [-34,34])for(let i=0;i<14;i++){
+    const at=t=>[x+u+780*t,98-27*sin(Math.PI*t)-30*t,z-180*t];
+    rod(tower,at(i/14),at((i+1)/14),.8,iron,4);
+  }
+
+  const sceneCanvas=surface(W,H);
+  const gl=sceneCanvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:true,depth:true});
+  let program, position, color, eyeUniform, modelUniform, hazeUniform;
+  if(gl) {
+    function shader(type,source) {
+      const s=gl.createShader(type); gl.shaderSource(s,source); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    program=gl.createProgram();
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+      attribute vec3 aPosition, aColor;
+      uniform vec3 eye;
+      uniform mat4 model;
+      uniform float haze;
+      varying vec3 pigment;
+      void main(){
+        vec3 p=(model*vec4(aPosition,1.)).xyz;
+        float w=eye.z-p.z;
+        // Intersect eye-to-vertex ray with the fixed window at world z = 0.
+        vec2 projected=(eye.z*p.xy-eye.xy*p.z)/vec2(540.,173.);
+        gl_Position=vec4(projected,1.01*w-70.,w);
+        pigment=mix(aColor,vec3(.87,.69,.65),haze);
+      }`));
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+      precision mediump float;
+      varying vec3 pigment;
+      void main(){gl_FragColor=vec4(pigment,1.);}`));
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    position=gl.getAttribLocation(program,'aPosition'); color=gl.getAttribLocation(program,'aColor');
+    eyeUniform=gl.getUniformLocation(program,'eye'); modelUniform=gl.getUniformLocation(program,'model');
+    hazeUniform=gl.getUniformLocation(program,'haze');
+    gl.enableVertexAttribArray(position); gl.enableVertexAttribArray(color);
+    gl.enable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0);
+    for(const m of [ranges,ship,screw,tower]) {
+      m.buffer=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.data),gl.STATIC_DRAW);
+    }
+  }
+  // Column-major affine transforms. The airships share one detailed original hull.
+  const identity=[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  function transform(x,y,z,s,yaw,pitch) {
+    const c=cos(yaw), h=sin(yaw), a=cos(pitch), b=sin(pitch);
+    return [s*c*a,s*b,s*h*a,0, -s*c*b,s*a,-s*h*b,0, -s*h,0,s*c,0, x,y,z,1];
+  }
+  function point(m,x,y,z) {
+    return [0,1,2].map(i=>m[i]*x+m[4+i]*y+m[8+i]*z+m[12+i]);
+  }
+  function propMatrix(m,side,angle) {
+    const p=point(m,-72,-133,side*55), out=m.slice(), c=cos(angle), s=sin(angle);
+    for(let i=0;i<3;i++) {
+      out[4+i]=m[4+i]*c+m[8+i]*s; out[8+i]=-m[4+i]*s+m[8+i]*c; out[12+i]=p[i];
+    }
+    return out;
+  }
+  // Software path for browsers with WebGL disabled. Index the static mesh once,
+  // then project each shared vertex once per instance and depth-test filled spans.
+  let raster;
+  function indexMesh(m) {
+    const known=new Map(), positions=[], faces=[], colors=[];
+    for(let i=0;i<m.data.length;i+=6) {
+      const x=m.data[i],y=m.data[i+1],z=m.data[i+2],key=x+','+y+','+z;
+      if(!known.has(key)) {known.set(key,positions.length); positions.push(x,y,z);}
+      faces.push(known.get(key));
+      if(i%18===0) colors.push(m.data.slice(i+3,i+6));
+    }
+    return {positions,faces,colors,projected:new Float64Array(positions.length),palettes:new Map()};
+  }
+  function drawSoftware(target,eye,batches) {
+    if(!raster) {
+      const c=surface(W,H), ctx=c.getContext('2d'), pixels=ctx.createImageData(W,H);
+      const data=new Uint32Array(pixels.data.buffer);
+      raster={c,ctx,pixels,data,depth:new Float32Array(W*H)};
+    }
+    const {c,ctx,pixels,data,depth}=raster;
+    data.fill(0); depth.fill(0);
+    for(const [m,model,haze=0] of batches) {
+      const indexed=m.indexed || (m.indexed=indexMesh(m));
+      const {positions,faces,projected,colors,palettes}=indexed;
+      if(!palettes.has(haze)) {
+        palettes.set(haze,colors.map(col=>{
+          const [r,g,b]=blend(col,[.87,.69,.65],haze).map(v=>Math.round(v*255));
+          return (255<<24)|(b<<16)|(g<<8)|r;
+        }));
+      }
+      const palette=palettes.get(haze);
+      for(let i=0;i<positions.length;i+=3) {
+        const x=positions[i],y=positions[i+1],z=positions[i+2];
+        const wx=model[0]*x+model[4]*y+model[8]*z+model[12];
+        const wy=model[1]*x+model[5]*y+model[9]*z+model[13];
+        const wz=model[2]*x+model[6]*y+model[10]*z+model[14];
+        const q=1/(eye[2]-wz);
+        projected[i]=W/2+(eye[2]*wx-eye[0]*wz)*q;
+        projected[i+1]=H/2-(eye[2]*wy-eye[1]*wz)*q; projected[i+2]=q;
+      }
+      for(let f=0;f<faces.length;f+=3) {
+        let a=faces[f],b=faces[f+1],d=faces[f+2];
+        if(projected[a+1]>projected[b+1]) [a,b]=[b,a];
+        if(projected[b+1]>projected[d+1]) [b,d]=[d,b];
+        if(projected[a+1]>projected[b+1]) [a,b]=[b,a];
+        const ax=projected[a],ay=projected[a+1],az=projected[a+2];
+        const bx=projected[b],by=projected[b+1],bz=projected[b+2];
+        const dx=projected[d],dy=projected[d+1],dz=projected[d+2];
+        const end=Math.min(H,Math.ceil(dy-.5)), begin=Math.max(0,Math.ceil(ay-.5));
+        if(end<=begin || Math.max(ax,bx,dx)<0 || Math.min(ax,bx,dx)>=W) continue;
+        const det=(bx-ax)*(dy-ay)-(dx-ax)*(by-ay);
+        if(Math.abs(det)<.00001) continue;
+        const zx=((bz-az)*(dy-ay)-(dz-az)*(by-ay))/det;
+        const zy=((bx-ax)*(dz-az)-(dx-ax)*(bz-az))/det;
+        const pigment=palette[f/3], longSlope=(dx-ax)/(dy-ay);
+        for(let y=begin;y<end;y++) {
+          const sy=y+.5, x0=ax+(sy-ay)*longSlope;
+          const x1=sy<by ? ax+(sy-ay)*(bx-ax)/(by-ay) : bx+(sy-by)*(dx-bx)/(dy-by);
+          const first=Math.max(0,Math.ceil(Math.min(x0,x1)-.5));
+          const last=Math.min(W,Math.ceil(Math.max(x0,x1)-.5));
+          let z=az+(first+.5-ax)*zx+(sy-ay)*zy;
+          for(let p=y*W+first,stop=y*W+last;p<stop;p++,z+=zx) {
+            if(z>depth[p]) { depth[p]=z; data[p]=pigment; }
+          }
+        }
+      }
+    }
+    ctx.putImageData(pixels,0,0); target.drawImage(c,0,0);
+  }
+  function geometry(target,eye,batches) {
+    if(gl && !gl.isContextLost()) {
+      gl.viewport(0,0,W,H); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform3fv(eyeUniform,eye);
+      for(const [m,model,haze=0] of batches) {
+        gl.uniform1f(hazeUniform,haze);
+        gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
+        gl.vertexAttribPointer(position,3,gl.FLOAT,false,24,0);
+        gl.vertexAttribPointer(color,3,gl.FLOAT,false,24,12);
+        gl.uniformMatrix4fv(modelUniform,false,model); gl.drawArrays(gl.TRIANGLES,0,m.data.length/6);
+      }
+      target.drawImage(sceneCanvas,0,0);
+      return;
+    }
+    drawSoftware(target,eye,batches);
+  }
+
+  const sky=surface(W+260,H+120), air=sky.getContext('2d');
+  const grad=air.createLinearGradient(0,0,0,sky.height);
+  for(const [stop,color] of [[0,'#bf998c'],[.35,'#d8aa91'],[.70,'#efc49c'],[1,'#f7dfb5']]) grad.addColorStop(stop,color);
+  air.fillStyle=grad; air.fillRect(0,0,sky.width,sky.height);
+  const sunX=395,sunY=137;
+  const halo=air.createRadialGradient(sunX,sunY,34,sunX,sunY,143);
+  halo.addColorStop(0,'rgba(255,226,178,.39)'); halo.addColorStop(1,'rgba(255,226,178,0)');
+  air.fillStyle=halo; air.fillRect(sunX-145,sunY-145,290,290);
+  air.fillStyle='#fff0cd'; air.beginPath(); air.arc(sunX,sunY,43,0,tau); air.fill();
+  // Ragged banks of high cirrus, each made of aligned wind-sheared strokes.
+  for(let i=0;i<61;i++) {
+    const x=random()*sky.width,y=58+random()*204,span=28+random()*155;
+    for(let j=0;j<12;j++) {
+      const dy=random()*10, dx=random()*span*.8;
+      air.fillStyle='rgba(255,233,205,'+(.035+.09*random())+')';
+      air.beginPath(); air.ellipse(x+dx-dy*3,y+dy,5+span*random()*.54,.3+random()*1.3,-.018,0,tau); air.fill();
+    }
+  }
+  const paper=surface(192,192), px=paper.getContext('2d'), grain=px.createImageData(192,192);
+  for(let i=0;i<grain.data.length;i+=4) {
+    const value=random()<.52?36:255;
+    grain.data[i]=grain.data[i+1]=grain.data[i+2]=value; grain.data[i+3]=random()*18;
+  }
+  px.putImageData(grain,0,0);
+  const grainPattern=ink.createPattern(paper,'repeat');
+  const stationery=surface(1440,370), label=stationery.getContext('2d');
+  label.fillStyle='#f0eadb'; label.fillRect(0,0,1440,370);
+  function tracked(text,x,y,spacing,font,color) {
+    label.font=font; label.fillStyle=color;
+    for(const letter of text) { label.fillText(letter,x,y); x+=label.measureText(letter).width+spacing; }
+  }
+  const black='#292c2c', red='#a35437';
+  // A folded survey pennant for the studio imprint.
+  label.fillStyle=red;
+  for(const poly of [[[33,45],[43,25],[48,25],[40,45]],[[43,45],[53,25],[58,25],[50,45]],[[53,45],[60,31],[67,45]]]) {
+    label.beginPath(); poly.forEach(([x,y],i)=>i?label.lineTo(x,y):label.moveTo(x,y)); label.closePath(); label.fill();
+  }
+  tracked('MTSK STUDIO',80,41,2.2,'bold 15px Arial, sans-serif',black);
+  label.fillStyle='#aaa599'; label.fillRect(33,66,281,1);
+  tracked('DESERT TRANSIT',34,99,1.45,'bold 10px Consolas, monospace',red);
+  tracked('PLATE 07',245,99,1,'10px Consolas, monospace',black);
+  label.fillStyle=black; label.font='61px Georgia, serif'; label.fillText('Copper',29,183);
+  label.font='italic 73px Georgia, serif'; label.fillText('Transit',29,249);
+  label.fillStyle=red; label.fillRect(34,273,36,3);
+  label.fillStyle='#aaa599'; label.fillRect(33,313,281,1);
+  tracked('github.com/mtsk-studio',34,340,.15,'14px Consolas, monospace',black);
+  label.strokeStyle=black; label.lineWidth=1.4;
+  label.beginPath(); label.moveTo(302,340); label.lineTo(311,331); label.lineTo(304,331);
+  label.moveTo(311,331); label.lineTo(311,338); label.stroke();
+  // A narrow rebate stays attached to the page as the eye moves past the window.
+  label.fillStyle='#54474a'; label.fillRect(left-1,top-1,W+2,H+2);
+
+  function paint(seconds) {
+    const t=((seconds%period)+period)%period/period*tau;
+    const eye=[70*sin(t),13*cos(t)+3*sin(2*t),lens+12*sin(2*t)];
+    const main=transform(35+55*sin(t),-.5+.2*cos(t),-120,.80,.018+.016*cos(t),.002*sin(t));
+    const escort=transform(-1120+30*cos(t),193+9*sin(t),-2080,.55,-.26,-.01);
+    ink.drawImage(stationery,0,0); ink.save(); ink.translate(left,top);
+    ink.beginPath(); ink.rect(0,0,W,H); ink.clip();
+    ink.drawImage(sky,-130+eye[0]*.96,-60-eye[1]*.96);
+    geometry(ink,eye,[[ranges,identity],[ship,main],[tower,identity]]);
+    ink.restore();
+    ink.fillStyle=grainPattern; ink.fillRect(0,0,1440,370);
+  }
+  // Seeking takes ownership of the canvas, including between asynchronous captures.
+  let frame=0;
+  window.renderAt=function(seconds) {
+    if(!Number.isFinite(seconds)) throw new TypeError('renderAt expects seconds as a finite number');
+    cancelAnimationFrame(frame); paint(seconds); return card;
+  };
+  const start=performance.now();
+  function animate(now) { paint((now-start)/1000); frame=requestAnimationFrame(animate); }
+  paint(0); frame=requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

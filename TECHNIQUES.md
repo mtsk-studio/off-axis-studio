@@ -42,11 +42,19 @@ For new implementations:
 - Preserve geometry and material detail wherever possible. Validate visual output before changing quality settings.
 - Release WebGL resources on teardown, handle context loss, and provide a static fallback for unsupported devices.
 
-These are recommended improvements for future integrations, not a claim that every existing demo already implements them.
+### Implemented optimizations (Monolith Relay and Gyro Bloom)
+
+The optimized versions of [Monolith Relay](demos/monolith-relay.html) and [Gyro Bloom](demos/gyro-bloom.html) use a 30 FPS live playback target, a bounded drawing buffer (maximum live width 1440 pixels), adaptive resolution with sustained frame-pressure detection and hysteresis, and visibility-based suspension. The deterministic renderAt(seconds) path remains available for full-quality capture. Context loss and restoration are handled.
+
+Monolith Relay replaces the original 49-tap full-resolution bloom with separable 7-tap blur passes at half resolution and reduces the mirror target to 70% linear resolution. The original metallic and glass materials remain. Gyro Bloom caps subdivisions on small collar details, reduces the mirror target and avoids selected decorative shadow submissions.
+
+In the controlled Brave high-DPI test (DPR 2, Quadro P520), estimated render-target allocations decreased from 75.1 to 20.7 MiB for Monolith Relay and from 24.0 to 11.8 MiB for Gyro Bloom. Both sustained approximately 30 FPS in the sampled test, with no sampled intervals above 50 ms. These are allocation estimates, not total GPU memory; the earlier stutter was not reproduced in this test. Real-world performance varies.
+
+Use these implementations as practical examples, not as a guarantee that every demo already applies every recommendation.
 
 ## 5. Animated portfolio cards
 
-GitHub READMEs cannot run custom WebGL scenes. Capture deterministic frames and encode them as animated images instead. Off-Axis Studio's published previews use 30 FPS, 16-second sequences, responsive AVIF sources and WebP fallback. Keep full-quality masters separately, compare encoded frames visually, and test real browser playback at desktop and mobile sizes.
+GitHub READMEs cannot run custom WebGL scenes. Capture deterministic frames and encode them as animated images instead. Off-Axis Studio's published previews use 30 FPS, 16-second sequences, responsive AVIF sources and WebP fallback. Keep full-quality masters separately, compare encoded frames visually, and test real browser playback at desktop and mobile sizes. Preserve rounded-corner alpha in every frame (AVIF auxiliary alpha track or WebP alpha); verify the decoded alpha channel rather than assuming an RGB encode retains transparency. Avoid loading oversized images or rendering live WebGL for noninteractive previews.
 
 For ordinary websites, live WebGL is possible, but a pre-rendered image or video may be more efficient when no interaction is needed. Choose based on actual profiling and browser compatibility.
 

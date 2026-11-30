@@ -17,12 +17,12 @@ Use the [AI creation prompt](AI-PROMPT.md) and [technical techniques](TECHNIQUES
 > [!NOTE]
 > For potentially better results, simply give your AI the links to [Off-Axis Studio](https://github.com/mtsk-studio/off-axis-studio) and [MindDock's Off-Axis Demo](https://github.com/MindDock/off-axis-demo), ask it to analyze both, and describe what you want to create.
 
-## Demos
+## Demo 1 - Mechanical 3D scenes
 
 Download any HTML file and open it in a modern WebGL-capable browser. GitHub's file viewer shows source rather than executing it. Each demo runs independently. You can use these demo assets on your own websites, customize them, or build new scenes from them under the repository license.
 
 > [!WARNING]
-> These live WebGL demos are experimental and are still being optimized. They are not fully optimized for production use and may cause website lag or animation stuttering, particularly on lower-powered devices or when multiple scenes run together. Test performance before integrating them.
+> These live WebGL demos are experimental. Monolith Relay and Gyro Bloom have received render-target, frame-pacing and off-screen suspension optimizations, but performance still depends on the device, GPU and number of active scenes. Test before production use.
 
 | Scene | Description |
 | --- | --- |
@@ -32,9 +32,43 @@ Download any HTML file and open it in a modern WebGL-capable browser. GitHub's f
 | [Tesseract Forge - Blue Grid](demos/tesseract-forge-blue.html) | Nested machined cube frames and a faceted core. |
 | [Helix Drive](demos/helix-drive.html) | Twin helical blades inside a mechanical engine. |
 
+## Demo 2 - Animated illustrated banners (Meridian collection)
+
+These are fun animated retrofuturistic illustration banners with a fixed-window depth effect. Use or customize them for your website, GitHub profile or portfolio. Download and open the HTML files in a browser; for GitHub profiles, export a compatible animated image instead of embedding HTML directly.
+
+| Banner | Description |
+| --- | --- |
+| [Meridian Drift](demo2/meridian-drift.html) | Original Astra airship above layered mountains. |
+| [Bathyal Echo](demo2/bathyal-echo.html) | Deep-sea research submersible in a layered ocean trench. |
+| [Copper Transit](demo2/copper-transit.html) | Streamlined survey locomotive crossing a canyon. |
+| [Aster Archive](demo2/aster-archive.html) | Orbital observatory with a ringed planet and solar wings. |
+| [Tidal Courier](demo2/tidal-courier.html) | Coastal sailing vessel with a rocky lighthouse. |
+
+[View the comparison page source](demo2/index.html). Download the folder to preview all five together locally.
+
+> [!NOTE]
+> Give your AI a banner screenshot or one of the standalone HTML files above as a reference and ask it to create a new banner tailored to your requirements.
+
+### Copyable prompt
+
+```text
+Study the attached banner image or HTML reference from Off-Axis Studio's
+Meridian collection. Create a new standalone animated banner for my
+website, GitHub profile or portfolio, based on this idea: [describe your
+subject, setting, colors, title and preferred motion]. Retain the artistic
+quality of the reference: refined retrofuturistic low-poly illustration,
+vintage editorial typography, textured paper, detailed original models,
+layered atmospheric landscapes and a convincing fixed-window 3D effect.
+Create a distinct composition, not a copy or a generic flat poster.
+Keep important elements clear of the text and edges throughout a seamless
+loop. Use efficient procedural geometry, cached static artwork and smooth
+automatic motion. Test the HTML in a browser, show actual rendered frames,
+and export an optimized animated image if I intend to use it on GitHub.
+```
+
 ## How it works
 
-These are standalone JavaScript and GLSL 3D scenes rendered through WebGL in HTML pages. They use procedural geometry, materials, lighting and animation. The automated perspective effect is inspired by MindDock's original camera-tracking implementation, linked in the credits below. For the original real-time camera and head-tracking technique, see that project.
+Demo 1 contains standalone JavaScript and GLSL 3D scenes rendered through WebGL in HTML pages. Demo 2 uses a lightweight illustrated 3D rendering approach with cached artwork and layered perspective environments. They use procedural geometry, materials, lighting and animation. The automated perspective effect is inspired by MindDock's original camera-tracking implementation, linked in the credits below. For the original real-time camera and head-tracking technique, see that project.
 
 GitHub previews are pre-rendered animated images rather than live WebGL scenes. They use responsive AVIF sequences with a WebP fallback.
 

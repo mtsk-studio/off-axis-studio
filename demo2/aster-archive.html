@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aster Archive — MTSK Studio</title>
+<style>
+  * { box-sizing: border-box }
+  html, body { margin: 0; min-height: 100%; background: #202324 }
+  body { min-height: 100vh; min-height: 100svh; display: grid; place-items: center }
+  main { width: min(100%, 1440px); position: relative }
+  canvas { display: block; width: 100%; height: auto; background: #e9e8dd }
+  a { position: absolute; left: 2%; top: 83%; width: 20%; height: 12% }
+  a:focus-visible { outline: 2px solid #526c84; outline-offset: -2px }
+</style>
+</head>
+<body>
+<main aria-label="MTSK Studio profile card">
+  <canvas id="card" width="1440" height="370" role="img" aria-label="Aster Archive. A detailed orbital observatory above a ringed planet. MTSK Studio, aerial survey plate 08.">Aster Archive by MTSK Studio.</canvas>
+  <a href="https://github.com/mtsk-studio" aria-label="MTSK Studio on GitHub"></a>
+</main>
+<script>
+(() => {
+  'use strict';
+  const card = document.getElementById('card');
+  const ink = card.getContext('2d', {alpha:false});
+  const W = 1080, H = 346, left = 348, top = 12;
+  const tau = 2 * Math.PI, period = 16, lens = 720;
+  const sin = Math.sin, cos = Math.cos;
+  const mix = (a,b,t) => a + (b-a)*t;
+  const clamp = (x,lo,hi) => Math.max(lo, Math.min(hi,x));
+  function surface(w,h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h; return c;
+  }
+  function generator(seed) {
+    return () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296);
+  }
+  const random = generator(805);
+  function rgb(hex) {
+    const n = parseInt(hex,16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+  const shade = (c,k) => c.map(v => clamp(v*k,0,255));
+  const blend = (a,b,k) => a.map((v,i) => mix(v,b[i],k));
+  const sub = (a,b) => a.map((v,i) => v-b[i]);
+  const add = (a,b) => a.map((v,i) => v+b[i]);
+  const mul = (a,k) => a.map(v => v*k);
+  const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = a => mul(a,1/(Math.hypot(...a)||1));
+
+  // The same world-space triangles feed the GPU and the software fallback.
+  function mesh() { return {data:[]}; }
+  function tri(m,a,b,c,color) {
+    for (const p of [a,b,c]) m.data.push(...p, ...color.map(v => v/255));
+  }
+  function quad(m,a,b,c,d,color) { tri(m,a,b,c,color); tri(m,a,c,d,color); }
+  function box(m,center,size,color) {
+    const p = Array.from({length:8},(_,i) => center.map((v,k) => v+((i>>k)&1 ? .5:-.5)*size[k]));
+    [[4,5,7,6,1],[0,2,3,1,.74],[2,6,7,3,1.16],[0,1,5,4,.61],[0,4,6,2,.85],[1,3,7,5,.77]].forEach(([a,b,c,d,k]) =>
+      quad(m,p[a],p[b],p[c],p[d],shade(color,k)));
+  }
+  function rod(m,a,b,r,color,sides=5) {
+    const axis = unit(sub(b,a));
+    const u = unit(cross(axis,Math.abs(axis[1])>.9 ? [1,0,0] : [0,1,0]));
+    const v = cross(axis,u);
+    function edge(i) { return add(mul(u,r*cos(tau*i/sides)),mul(v,r*sin(tau*i/sides))); }
+    for (let i=0;i<sides;i++) {
+      const e=edge(i), f=edge(i+1);
+      quad(m,add(a,e),add(a,f),add(b,f),add(b,e),shade(color,.88+.12*cos(tau*i/sides)));
+    }
+  }
+
+  const ship=mesh(),screw=mesh(),ranges=mesh(),tower=mesh(),details=mesh();
+  const c=rgb;
+  const dark=c('303d40'),cream=c('e8d8b5');
+  function solid(m,poly,z0,z1,color) {
+    const a=poly.map(([x,y])=>[x,y,z0]),b=poly.map(([x,y])=>[x,y,z1]);
+    for(let i=1;i<a.length-1;i++){tri(m,a[0],a[i+1],a[i],shade(color,.70));tri(m,b[0],b[i],b[i+1],shade(color,1.02))}
+    for(let i=0;i<a.length;i++){let j=(i+1)%a.length;quad(m,a[i],a[j],b[j],b[i],shade(color,.67+.30*(i%3)/2))}
+  }
+  // Revolved sectional hull with shaped cross sections and material bands.
+  function lathe(m,sections,color,n=48,fn=null){
+    const at=(s,a)=>[s[0],s[1]+s[2]*sin(a),s[3]*cos(a)];
+    for(let i=0;i<sections.length-1;i++)for(let j=0;j<n;j++){
+      const a=tau*j/n,b=tau*(j+1)/n,q=(a+b)/2,s=sections[i],t=sections[i+1];
+      const col=fn?fn(i,q,(s[0]+t[0])/2):color;
+      const light=clamp(.79+.26*sin(q)+.14*cos(q)+.035*cos(j*1.9),.42,1.23);
+      quad(m,at(s,a),at(t,a),at(t,b),at(s,b),shade(col,light));
+    }
+  }
+  function ell(m,center,r,col,n=36,k=18,fn=null){
+    const at=(a,b)=>add(center,[r[0]*cos(b)*cos(a),r[1]*sin(b),r[2]*cos(b)*sin(a)]);
+    for(let i=0;i<n;i++)for(let j=0;j<k;j++){
+      const a=tau*i/n,A=tau*(i+1)/n,b=-Math.PI/2+Math.PI*j/k,B=-Math.PI/2+Math.PI*(j+1)/k;
+      const mid=(a+A)/2,v=(b+B)/2;
+      const normal=[cos(v)*cos(mid),sin(v),cos(v)*sin(mid)];
+      let light=clamp(.74+.22*normal[1]-.18*normal[0]+.17*normal[2],.38,1.16);
+      const cc=fn?fn(mid,v,i,j):col;
+      tri(m,at(a,b),at(A,b),at(A,B),shade(cc,light));
+      tri(m,at(a,b),at(A,B),at(a,B),shade(cc,light*.992));
+    }
+  }
+  function circle(m,center,r,thick,col,axis=2,n=32){
+    const at=(a,k)=>{let v=[(r+thick*cos(k))*cos(a),(r+thick*cos(k))*sin(a),thick*sin(k)];
+      if(axis===0)v=[v[2],v[1],v[0]];if(axis===1)v=[v[0],v[2],v[1]];return add(center,v)};
+    for(let i=0;i<n;i++)for(let j=0;j<6;j++){const a=tau*i/n,b=tau*(i+1)/n,q=tau*j/6,Q=tau*(j+1)/6;
+      quad(m,at(a,q),at(b,q),at(b,Q),at(a,Q),shade(col,.72+.26*sin(a)+.13*cos(q)))}
+  }
+  function cylinder(m,a,b,r,col,n=20){
+    rod(m,a,b,r,col,n);const axis=unit(sub(b,a)),u=unit(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),v=cross(axis,u);
+    const at=(p,i)=>add(p,add(mul(u,r*cos(i*tau/n)),mul(v,r*sin(i*tau/n))));
+    for(let i=0;i<n;i++){tri(m,a,at(a,i+1),at(a,i),shade(col,.69));tri(m,b,at(b,i),at(b,i+1),shade(col,.94))}
+  }
+  function panel(m,pts,col){quad(m,...pts,col)}
+  function mark(m,word,x,y,z,size,col){
+    const glyphs={M:[[0,1],[0,0],[.5,.55],[1,0],[1,1]],S:[[1,0],[0,0],[0,.5],[1,.5],[1,1],[0,1]],'0':[[0,0],[1,0],[1,1],[0,1],[0,0]],'6':[[1,0],[0,0],[0,1],[1,1],[1,.5],[0,.5]],'7':[[0,0],[1,0],[.3,1]],'8':[[0,.5],[0,0],[1,0],[1,1],[0,1],[0,.5],[1,.5]],'9':[[1,.5],[0,.5],[0,0],[1,0],[1,1],[0,1]],'-':[[.2,.5],[.8,.5]]};
+    for(let i=0;i<word.length;i++)for(let j=1;j<glyphs[word[i]].length;j++){
+      const pt=([u,v])=>[x+i*size*.93+u*size*.69,y-v*size,z];rod(m,pt(glyphs[word[i]][j-1]),pt(glyphs[word[i]][j]),.65,col,4)
+    }
+  }
+
+  // Orbital observatory: copper foil body, solar cells, bracing and large
+  // segmented radio dish. All details remain in actual three-dimensional space.
+  const gold=c('c8a364'),foil=c('dbc08b'),ivory=c('e8e2cb'),navy=c('344b66'),steel=c('73818a'),inkc=c('2d3749');
+  lathe(ship,[[-128,0,0,0],[-126,0,53,53],[-113,0,72,72],[-70,0,74,74],[-35,0,74,74],[25,0,74,74],[68,0,71,71],[108,0,57,57],[120,0,0,0]],foil,48,(i,a)=>i%2?gold:ivory);
+  for(const x of [-113,-70,-35,25,68])circle(ship,[x,0,0],74-(Math.abs(x)>90?5:0),3.8,steel,0,40);
+  for(let j=0;j<24;j++){const a=j*tau/24;rod(ship,[-109,74*sin(a),74*cos(a)],[65,74*sin(a),74*cos(a)],1.25,gold,4)}
+  for(let z of [-1,1]){
+    for(let i=0;i<5;i++)box(ship,[-70+i*27,10,z*75],[19,22,4],i%2?navy:steel);
+    mark(ship,'MS-08',-45,-17,z*77,10,inkc)
+  }
+  for(const side of [-1,1]){
+    rod(ship,[side*90,-5,0],[side*375,-5,0],5.5,steel);
+    rod(ship,[side*105,12,12],[side*360,12,12],2,foil);
+    for(let j=0;j<4;j++){
+      const cx=side*(151+j*61);
+      const q=(u,v,h=0)=>[cx+u,-7+v*.83-h*.56,14+v*.56+h*.83];
+      panel(ship,[q(-29,-61),q(29,-61),q(29,61),q(-29,61)],inkc);
+      for(let k=0;k<4;k++)for(let l=0;l<8;l++){
+        const u=-27+k*13.5,v=-58+l*14.5;
+        panel(ship,[q(u,v,2),q(u+12,v,2),q(u+12,v+13,2),q(u,v+13,2)],shade(c("526f91"),.80+.32*((k+l+j)%4)/3))
+      }
+      for(const u of [-29,29])rod(ship,q(u,-61),q(u,61),1.8,foil,4);
+      for(const v of [-61,61])rod(ship,q(-29,v),q(29,v),1.8,steel,4);
+    }
+  }
+  // Tilted parabolic dish, ribbed backplate, feed horn and thin radial braces.
+  const center=[-12,115,5],axis=unit([.30,.62,.72]),u=unit(cross(axis,[0,1,0])),v=cross(axis,u);
+  const at=(r,a,th=0)=>add(center,add(add(mul(u,r*cos(a)),mul(v,r*sin(a))),mul(axis,.0047*r*r+th)));
+  rod(ship,[-12,50,0],center,7,steel,12);
+  for(let j=0;j<8;j++)for(let k=0;k<48;k++){
+    const r=j*12,R=(j+1)*12,a=tau*k/48,b=tau*(k+1)/48;
+    quad(ship,at(r,a),at(r,b),at(R,b),at(R,a),shade(ivory,.76+.15*cos(a)+.08*(k%3)));
+    quad(ship,at(r,a,-3),at(R,a,-3),at(R,b,-3),at(r,b,-3),shade(steel,.88+.12*cos(a)));
+  }
+  for(let k=0;k<48;k++){let a=tau*k/48,b=tau*(k+1)/48;rod(ship,at(96,a),at(96,b),2.0,foil,5)}
+  for(let k=0;k<12;k++){const a=tau*k/12;for(let j=1;j<8;j++)rod(ship,at(j*12,a,1),at((j+1)*12,a,1),.8,steel,4)}
+  const feed=add(center,mul(axis,77));cylinder(ship,feed,add(feed,mul(axis,22)),8,gold,16);
+  for(let i=0;i<3;i++)rod(ship,at(86,i*tau/3),feed,1.8,foil,5);
+  for(let side of [-1,1]){rod(ship,[side*70,-38,0],[side*98,-133,0],2.3,steel);rod(ship,[side*98,-133,0],[side*120,-168,0],.9,foil)}
+
+  function hash(i,j) {
+    let x=Math.imul(i,374761393)+Math.imul(j,668265263);
+    x=Math.imul(x^(x>>>13),1274126177); return ((x^(x>>>16))>>>0)/4294967296;
+  }
+  function noise(x,seed) {
+    const i=Math.floor(x), f=x-i;
+    return mix(hash(i,seed),hash(i+1,seed),f*f*(3-2*f));
+  }
+
+  // Sculpt irregular connected triangulated ridges, not repeated silhouettes.
+  function ridgeArt(z,base,amp,step,seed,colors,offset=0,snow=false){
+    const sc=(lens-z)/lens,cols=colors.map(c),rows=[[],[],[],[],[]];
+    for(let i=-34;i<=34;i++){
+      const x=i*step+(hash(i,seed)-.5)*step*.85;
+      const h=base+amp*(.67*noise(i*.27,seed)+.33*hash(i,seed+5));
+      for(let j=0;j<5;j++)rows[j].push([(x+offset+j*step*.32*sin(i*.72+j))*sc,(h-[0,13,38,74,160][j]-j*hash(i,seed+j)*6)*sc,z+(j*23+hash(i+j,seed)*17)*sc])
+    }
+    for(let j=0;j<4;j++)for(let i=0;i<68;i++){
+      const a=rows[j][i],b=rows[j][i+1],d=rows[j+1][i],e=rows[j+1][i+1];
+      const v=clamp(.46+(a[1]-b[1])/Math.max(1,b[0]-a[0])*.70+.28*(hash(i,seed+j)-.5),0,1);
+      tri(ranges,a,b,d,blend(cols[0],cols[1],v));tri(ranges,b,e,d,blend(cols[0],cols[1],clamp(v*.69+.30*hash(i+3,seed+j),0,1)));
+      if(snow&&j===0&&a[1]/sc>base+amp*.65){
+        const p=(u,v)=>add(add(a,mul(sub(b,a),u)),add(mul(sub(d,a),v),[0,.3,1]));
+        tri(ranges,p(0,0),p(.99,0),p(.25,.63),blend(cols[1],c('f0dfb9'),.65));
+      }
+    }
+  }
+  function truss(m,a,b,width,col,n=7){
+    const len=Math.hypot(...sub(b,a)),u=unit(sub(b,a)),v=unit(cross(u,[0,0,1]));
+    for(let sign of [-1,1]){
+      const at=t=>add(add(a,mul(u,len*t)),mul(v,sign*width));
+      rod(m,at(0),at(1),3,col);
+      for(let i=0;i<n;i++){let q=add(add(a,mul(u,len*(i+1)/n)),mul(v,-sign*width));rod(m,at(i/n),q,1.8,col)}
+    }
+  }
+
+  // Layered planet, atmospheric limb and ring arcs. Wide bands follow
+  // latitude rather than the previous longitude-striped sphere.
+  const planet=[-1500,-1390,-5100],pr=[1940,1940,1940];
+  ell(ranges,planet,pr,c('b7a286'),72,42,(a,b,i,j)=>{
+    const wave=sin(b*22+.3*sin(a*3))+ .31*sin(b*53+sin(a*2));
+    return blend(c('8d9397'),c('dcc39b'),.56+wave*.20+.12*sin(b*5))
+  });
+  // Inclined rings rendered in world space, separate translucent-like bands.
+  const rr=(r,a)=>add(planet,[r*cos(a),r*sin(a)*.28+210*cos(a),r*sin(a)*.96]);
+  for(let j=0;j<13;j++){
+    let r=2180+j*39,col=blend(c('776e73'),c('d2bfa5'),.22+.65*(j%5)/4);
+    for(let i=0;i<144;i++){let a=i*tau/144,b=(i+1)*tau/144;quad(ranges,rr(r,a),rr(r,b),rr(r+30,b),rr(r+30,a),col)}
+  }
+  for(let i=0;i<245;i++){const z=-7800-hash(i,5)*1200,sc=(lens-z)/lens,x=(hash(i,7)-.5)*W*sc,y=(hash(i,8)-.5)*H*sc,r=(.22+Math.pow(hash(i,9),4)*1.4)*sc;
+    tri(ranges,[x-r,y,z],[x,y+r,z],[x+r,y,z],shade(c('e1ded1'),.53+hash(i,2)*.47))}
+  // Distant moon at a different depth; irregular subtle impact basins.
+  ell(ranges,[2700,820,-6200],[205,205,205],c('b6bec1'),36,18,(a,b,i,j)=>shade(c('c2c5bd'),.86+.12*noise(i*.7+j*.31,58)));
+  // A near structural observation boom, cropped at the right edge,
+  // anchors the otherwise enormous space vista.
+  const darks=c('3c4a55'),brass=c('9a8a72');
+  truss(tower,[556,-240,-20],[472,51,-20],12,darks,9);
+  for(let y of [-155,-70,25])box(tower,[510,y,-22],[32,12,31],brass);
+  rod(tower,[472,51,-20],[457,116,-20],2.5,brass);ell(tower,[457,119,-20],[6,8,6],c('d4c1a3'),12,6);
+
+  const sceneCanvas=surface(W,H);
+  const gl=sceneCanvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:true,depth:true});
+  let program, position, color, eyeUniform, modelUniform, hazeUniform;
+  if(gl) {
+    function shader(type,source) {
+      const s=gl.createShader(type); gl.shaderSource(s,source); gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    program=gl.createProgram();
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+      attribute vec3 aPosition, aColor;
+      uniform vec3 eye;
+      uniform mat4 model;
+      uniform float haze;
+      varying vec3 pigment;
+      void main(){
+        vec3 p=(model*vec4(aPosition,1.)).xyz;
+        float w=eye.z-p.z;
+        // Intersect eye-to-vertex ray with the fixed window at world z = 0.
+        vec2 projected=(eye.z*p.xy-eye.xy*p.z)/vec2(540.,173.);
+        gl_Position=vec4(projected,1.01*w-70.,w);
+        pigment=mix(aColor,vec3(.87,.69,.65),haze);
+      }`));
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+      precision mediump float;
+      varying vec3 pigment;
+      void main(){gl_FragColor=vec4(pigment,1.);}`));
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    position=gl.getAttribLocation(program,'aPosition'); color=gl.getAttribLocation(program,'aColor');
+    eyeUniform=gl.getUniformLocation(program,'eye'); modelUniform=gl.getUniformLocation(program,'model');
+    hazeUniform=gl.getUniformLocation(program,'haze');
+    gl.enableVertexAttribArray(position); gl.enableVertexAttribArray(color);
+    gl.enable(gl.DEPTH_TEST); gl.clearColor(0,0,0,0);
+    for(const m of [ranges,ship,screw,tower]) {
+      m.buffer=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.data),gl.STATIC_DRAW);
+    }
+  }
+  // Column-major affine transforms. The airships share one detailed original hull.
+  const identity=[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+  function transform(x,y,z,s,yaw,pitch) {
+    const c=cos(yaw), h=sin(yaw), a=cos(pitch), b=sin(pitch);
+    return [s*c*a,s*b,s*h*a,0, -s*c*b,s*a,-s*h*b,0, -s*h,0,s*c,0, x,y,z,1];
+  }
+  function point(m,x,y,z) {
+    return [0,1,2].map(i=>m[i]*x+m[4+i]*y+m[8+i]*z+m[12+i]);
+  }
+  function propMatrix(m,side,angle) {
+    const p=point(m,-72,-133,side*55), out=m.slice(), c=cos(angle), s=sin(angle);
+    for(let i=0;i<3;i++) {
+      out[4+i]=m[4+i]*c+m[8+i]*s; out[8+i]=-m[4+i]*s+m[8+i]*c; out[12+i]=p[i];
+    }
+    return out;
+  }
+  // Software path for browsers with WebGL disabled. Index the static mesh once,
+  // then project each shared vertex once per instance and depth-test filled spans.
+  let raster;
+  function indexMesh(m) {
+    const known=new Map(), positions=[], faces=[], colors=[];
+    for(let i=0;i<m.data.length;i+=6) {
+      const x=m.data[i],y=m.data[i+1],z=m.data[i+2],key=x+','+y+','+z;
+      if(!known.has(key)) {known.set(key,positions.length); positions.push(x,y,z);}
+      faces.push(known.get(key));
+      if(i%18===0) colors.push(m.data.slice(i+3,i+6));
+    }
+    return {positions,faces,colors,projected:new Float64Array(positions.length),palettes:new Map()};
+  }
+  function drawSoftware(target,eye,batches) {
+    if(!raster) {
+      const c=surface(W,H), ctx=c.getContext('2d'), pixels=ctx.createImageData(W,H);
+      const data=new Uint32Array(pixels.data.buffer);
+      raster={c,ctx,pixels,data,depth:new Float32Array(W*H)};
+    }
+    const {c,ctx,pixels,data,depth}=raster;
+    data.fill(0); depth.fill(0);
+    for(const [m,model,haze=0] of batches) {
+      const indexed=m.indexed || (m.indexed=indexMesh(m));
+      const {positions,faces,projected,colors,palettes}=indexed;
+      if(!palettes.has(haze)) {
+        palettes.set(haze,colors.map(col=>{
+          const [r,g,b]=blend(col,[.87,.69,.65],haze).map(v=>Math.round(v*255));
+          return (255<<24)|(b<<16)|(g<<8)|r;
+        }));
+      }
+      const palette=palettes.get(haze);
+      for(let i=0;i<positions.length;i+=3) {
+        const x=positions[i],y=positions[i+1],z=positions[i+2];
+        const wx=model[0]*x+model[4]*y+model[8]*z+model[12];
+        const wy=model[1]*x+model[5]*y+model[9]*z+model[13];
+        const wz=model[2]*x+model[6]*y+model[10]*z+model[14];
+        const q=1/(eye[2]-wz);
+        projected[i]=W/2+(eye[2]*wx-eye[0]*wz)*q;
+        projected[i+1]=H/2-(eye[2]*wy-eye[1]*wz)*q; projected[i+2]=q;
+      }
+      for(let f=0;f<faces.length;f+=3) {
+        let a=faces[f],b=faces[f+1],d=faces[f+2];
+        if(projected[a+1]>projected[b+1]) [a,b]=[b,a];
+        if(projected[b+1]>projected[d+1]) [b,d]=[d,b];
+        if(projected[a+1]>projected[b+1]) [a,b]=[b,a];
+        const ax=projected[a],ay=projected[a+1],az=projected[a+2];
+        const bx=projected[b],by=projected[b+1],bz=projected[b+2];
+        const dx=projected[d],dy=projected[d+1],dz=projected[d+2];
+        const end=Math.min(H,Math.ceil(dy-.5)), begin=Math.max(0,Math.ceil(ay-.5));
+        if(end<=begin || Math.max(ax,bx,dx)<0 || Math.min(ax,bx,dx)>=W) continue;
+        const det=(bx-ax)*(dy-ay)-(dx-ax)*(by-ay);
+        if(Math.abs(det)<.00001) continue;
+        const zx=((bz-az)*(dy-ay)-(dz-az)*(by-ay))/det;
+        const zy=((bx-ax)*(dz-az)-(dx-ax)*(bz-az))/det;
+        const pigment=palette[f/3], longSlope=(dx-ax)/(dy-ay);
+        for(let y=begin;y<end;y++) {
+          const sy=y+.5, x0=ax+(sy-ay)*longSlope;
+          const x1=sy<by ? ax+(sy-ay)*(bx-ax)/(by-ay) : bx+(sy-by)*(dx-bx)/(dy-by);
+          const first=Math.max(0,Math.ceil(Math.min(x0,x1)-.5));
+          const last=Math.min(W,Math.ceil(Math.max(x0,x1)-.5));
+          let z=az+(first+.5-ax)*zx+(sy-ay)*zy;
+          for(let p=y*W+first,stop=y*W+last;p<stop;p++,z+=zx) {
+            if(z>depth[p]) { depth[p]=z; data[p]=pigment; }
+          }
+        }
+      }
+    }
+    ctx.putImageData(pixels,0,0); target.drawImage(c,0,0);
+  }
+  function geometry(target,eye,batches) {
+    if(gl && !gl.isContextLost()) {
+      gl.viewport(0,0,W,H); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform3fv(eyeUniform,eye);
+      for(const [m,model,haze=0] of batches) {
+        gl.uniform1f(hazeUniform,haze);
+        gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
+        gl.vertexAttribPointer(position,3,gl.FLOAT,false,24,0);
+        gl.vertexAttribPointer(color,3,gl.FLOAT,false,24,12);
+        gl.uniformMatrix4fv(modelUniform,false,model); gl.drawArrays(gl.TRIANGLES,0,m.data.length/6);
+      }
+      target.drawImage(sceneCanvas,0,0);
+      return;
+    }
+    drawSoftware(target,eye,batches);
+  }
+
+  const sky=surface(W+260,H+120), air=sky.getContext('2d');
+  const grad=air.createLinearGradient(0,0,0,sky.height);
+  for(const [stop,color] of [[0,'#142333'],[.35,'#283f56'],[.70,'#556476'],[1,'#888895']]) grad.addColorStop(stop,color);
+  air.fillStyle=grad; air.fillRect(0,0,sky.width,sky.height);
+  const sunX=395,sunY=137;
+  const halo=air.createRadialGradient(sunX,sunY,34,sunX,sunY,143);
+  halo.addColorStop(0,'rgba(176,190,225,.09)'); halo.addColorStop(1,'rgba(255,226,178,0)');
+  air.fillStyle=halo; air.fillRect(sunX-145,sunY-145,290,290);
+  air.fillStyle='#fff0cd'; air.beginPath(); air.arc(sunX,-80,43,0,tau); air.fill();
+  // Ragged banks of high cirrus, each made of aligned wind-sheared strokes.
+  for(let i=0;i<0;i++) {
+    const x=random()*sky.width,y=58+random()*204,span=28+random()*155;
+    for(let j=0;j<12;j++) {
+      const dy=random()*10, dx=random()*span*.8;
+      air.fillStyle='rgba(255,233,205,'+(.035+.09*random())+')';
+      air.beginPath(); air.ellipse(x+dx-dy*3,y+dy,5+span*random()*.54,.3+random()*1.3,-.018,0,tau); air.fill();
+    }
+  }
+  const paper=surface(192,192), px=paper.getContext('2d'), grain=px.createImageData(192,192);
+  for(let i=0;i<grain.data.length;i+=4) {
+    const value=random()<.52?36:255;
+    grain.data[i]=grain.data[i+1]=grain.data[i+2]=value; grain.data[i+3]=random()*18;
+  }
+  px.putImageData(grain,0,0);
+  const grainPattern=ink.createPattern(paper,'repeat');
+  const stationery=surface(1440,370), label=stationery.getContext('2d');
+  label.fillStyle='#e9e8dd'; label.fillRect(0,0,1440,370);
+  function tracked(text,x,y,spacing,font,color) {
+    label.font=font; label.fillStyle=color;
+    for(const letter of text) { label.fillText(letter,x,y); x+=label.measureText(letter).width+spacing; }
+  }
+  const black='#292c2c', red='#526c84';
+  // A folded survey pennant for the studio imprint.
+  label.fillStyle=red;
+  for(const poly of [[[33,45],[43,25],[48,25],[40,45]],[[43,45],[53,25],[58,25],[50,45]],[[53,45],[60,31],[67,45]]]) {
+    label.beginPath(); poly.forEach(([x,y],i)=>i?label.lineTo(x,y):label.moveTo(x,y)); label.closePath(); label.fill();
+  }
+  tracked('MTSK STUDIO',80,41,2.2,'bold 15px Arial, sans-serif',black);
+  label.fillStyle='#aaa599'; label.fillRect(33,66,281,1);
+  tracked('ORBITAL ATLAS',34,99,1.45,'bold 10px Consolas, monospace',red);
+  tracked('PLATE 08',245,99,1,'10px Consolas, monospace',black);
+  label.fillStyle=black; label.font='61px Georgia, serif'; label.fillText('Aster',29,183);
+  label.font='italic 73px Georgia, serif'; label.fillText('Archive',29,249);
+  label.fillStyle=red; label.fillRect(34,273,36,3);
+  label.fillStyle='#aaa599'; label.fillRect(33,313,281,1);
+  tracked('github.com/mtsk-studio',34,340,.15,'14px Consolas, monospace',black);
+  label.strokeStyle=black; label.lineWidth=1.4;
+  label.beginPath(); label.moveTo(302,340); label.lineTo(311,331); label.lineTo(304,331);
+  label.moveTo(311,331); label.lineTo(311,338); label.stroke();
+  // A narrow rebate stays attached to the page as the eye moves past the window.
+  label.fillStyle='#54474a'; label.fillRect(left-1,top-1,W+2,H+2);
+
+  function paint(seconds) {
+    const t=((seconds%period)+period)%period/period*tau;
+    const eye=[70*sin(t),13*cos(t)+3*sin(2*t),lens+12*sin(2*t)];
+    const main=transform(90+20*sin(t),0+3*cos(t),-590,1,0.13+.055*cos(t),.014+.011*sin(t));
+    const escort=transform(-1120+30*cos(t),193+9*sin(t),-2080,.55,-.26,-.01);
+    ink.drawImage(stationery,0,0); ink.save(); ink.translate(left,top);
+    ink.beginPath(); ink.rect(0,0,W,H); ink.clip();
+    ink.drawImage(sky,-130+eye[0]*.96,-60-eye[1]*.96);
+    geometry(ink,eye,[[ranges,identity],[ship,main],[tower,identity]]);
+    ink.restore();
+    ink.fillStyle=grainPattern; ink.fillRect(0,0,1440,370);
+  }
+  // Seeking takes ownership of the canvas, including between asynchronous captures.
+  let frame=0;
+  window.renderAt=function(seconds) {
+    if(!Number.isFinite(seconds)) throw new TypeError('renderAt expects seconds as a finite number');
+    cancelAnimationFrame(frame); paint(seconds); return card;
+  };
+  const start=performance.now();
+  function animate(now) { paint((now-start)/1000); frame=requestAnimationFrame(animate); }
+  paint(0); frame=requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
